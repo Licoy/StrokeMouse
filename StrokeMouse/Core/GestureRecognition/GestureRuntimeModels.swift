@@ -67,10 +67,11 @@ protocol TrackpadClickEventSource: AnyObject {
     /// Armed presses can only be swallowed while this is true; otherwise the
     /// tap is listen-only.
     var interceptsPresses: Bool { get set }
-    /// Synchronous on the tap thread; the argument tells whether the
+    /// Synchronous on the tap thread; the first argument tells whether the
     /// installed tap can swallow this press.
     var onPress:
-        ((Bool) -> TrackpadClickEventTap.PressDecision)? { get set }
+        ((Bool, TrackpadPressButton) -> TrackpadClickEventTap.PressDecision)?
+        { get set }
     var isActive: Bool { get }
 
     func start() -> Bool

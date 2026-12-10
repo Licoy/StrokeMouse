@@ -3,15 +3,15 @@ import CoreGraphics
 import Foundation
 import OSLog
 
-/// Left-button tap that lets a physical multi-finger trackpad press become a
-/// Touch Gesture.
+/// Button tap that lets a physical multi-finger trackpad press, or a Magic
+/// Mouse press with fingers on its surface, become a Touch Gesture.
 ///
-/// - Only left down/up enter the mask; `leftMouseDragged` and all other
+/// - Only left and right down/up enter the mask; dragged events and all other
 ///   movement stay outside so cursor delivery never waits on this process.
 /// - `.defaultTap` only while some click gesture exists; otherwise the tap is
 ///   listen-only and merely marks pressed sequences so they never yield a tap.
-/// - A swallowed down always swallows its paired up, so applications never see
-///   half a click. Synthetic events carrying the replay marker pass untouched.
+/// - A swallowed down always swallows its paired up, per button, so
+///   applications never see half a click. Synthetic events carrying the replay marker pass untouched.
 final class TrackpadClickEventTap: @unchecked Sendable {
     private final class CallbackContext {
         weak var owner: TrackpadClickEventTap?
@@ -34,7 +34,9 @@ final class TrackpadClickEventTap: @unchecked Sendable {
     static var eventsOfInterestMask: CGEventMask {
         let leftDown = CGEventMask(1) << CGEventType.leftMouseDown.rawValue
         let leftUp = CGEventMask(1) << CGEventType.leftMouseUp.rawValue
-        return leftDown | leftUp
+        let rightDown = CGEventMask(1) << CGEventType.rightMouseDown.rawValue
+        let rightUp = CGEventMask(1) << CGEventType.rightMouseUp.rawValue
+        return leftDown | leftUp | rightDown | rightUp
     }
 
     static func tapOptions(interceptsPresses: Bool) -> CGEventTapOptions {
@@ -45,9 +47,10 @@ final class TrackpadClickEventTap: @unchecked Sendable {
     private var interceptsPressesStorage = false
     /// Mode of the installed tap; nil keeps the `handle` seam usable in tests.
     private var installedInterceptsStorage: Bool?
-    private var onPressStorage: ((Bool) -> PressDecision)?
-    /// A swallowed left down still owes its up to this tap.
-    private var swallowsUp = false
+    private var onPressStorage: ((Bool, TrackpadPressButton) -> PressDecision)?
+    /// A swallowed down still owes its up to this tap, tracked per button.
+    private var swallowsLeftUp = false
+    private var swallowsRightUp = false
     /// True until `stop`, so `handle` can be tested before a tap exists.
     private var acceptingEvents = true
     private var port: CFMachPort?
@@ -68,9 +71,10 @@ final class TrackpadClickEventTap: @unchecked Sendable {
         set { stateLock.withLock { interceptsPressesStorage = newValue } }
     }
 
-    /// Runs synchronously on the tap thread for each left down. The argument
-    /// is false for a listen-only tap. Lock-only work: no AX, IPC or main.
-    var onPress: ((Bool) -> PressDecision)? {
+    /// Runs synchronously on the tap thread for each left or right down. The
+    /// first argument is false for a listen-only tap. Lock-only work: no AX,
+    /// IPC or main.
+    var onPress: ((Bool, TrackpadPressButton) -> PressDecision)? {
         get { stateLock.withLock { onPressStorage } }
         set { stateLock.withLock { onPressStorage = newValue } }
     }
@@ -92,7 +96,10 @@ final class TrackpadClickEventTap: @unchecked Sendable {
             if isRunning { return true }
             guard AXIsProcessTrusted() else { return false }
             guard waitForThreadExitLocked() else { return false }
-            stateLock.withLock { swallowsUp = false }
+            stateLock.withLock {
+                swallowsLeftUp = false
+                swallowsRightUp = false
+            }
 
             let ready = DispatchSemaphore(value: 0)
             let exitSem = DispatchSemaphore(value: 0)
@@ -139,7 +146,8 @@ final class TrackpadClickEventTap: @unchecked Sendable {
             stateLock.withLock {
                 acceptingEvents = false
                 installedInterceptsStorage = nil
-                swallowsUp = false
+                swallowsLeftUp = false
+                swallowsRightUp = false
             }
             // Disable first so WindowServer stops waiting on this filter.
             if let port = lockedPort() {
@@ -187,40 +195,63 @@ final class TrackpadClickEventTap: @unchecked Sendable {
 
         switch type {
         case .leftMouseDown:
-            let captured: (canSwallow: Bool, onPress: ((Bool) -> PressDecision)?)? =
-                stateLock.withLock {
-                    guard acceptingEvents else { return nil }
-                    // A fresh press proves any up still owed was lost while
-                    // the tap was disabled; never swallow an unrelated up.
-                    swallowsUp = false
-                    return (
-                        installedInterceptsStorage ?? interceptsPressesStorage,
-                        onPressStorage
-                    )
-                }
-            guard let captured else {
-                return Unmanaged.passUnretained(event)
-            }
-            let decision = captured.onPress?(captured.canSwallow)
-                ?? .passThrough
-            guard captured.canSwallow, decision == .swallow else {
-                return Unmanaged.passUnretained(event)
-            }
-            let swallowed = stateLock.withLock {
-                guard acceptingEvents else { return false }
-                swallowsUp = true
-                return true
-            }
-            return swallowed ? nil : Unmanaged.passUnretained(event)
+            return handleDown(event, button: .left)
+        case .rightMouseDown:
+            return handleDown(event, button: .right)
         case .leftMouseUp:
             let swallowed = stateLock.withLock {
-                defer { swallowsUp = false }
-                return acceptingEvents && swallowsUp
+                defer { swallowsLeftUp = false }
+                return acceptingEvents && swallowsLeftUp
+            }
+            return swallowed ? nil : Unmanaged.passUnretained(event)
+        case .rightMouseUp:
+            let swallowed = stateLock.withLock {
+                defer { swallowsRightUp = false }
+                return acceptingEvents && swallowsRightUp
             }
             return swallowed ? nil : Unmanaged.passUnretained(event)
         default:
             return Unmanaged.passUnretained(event)
         }
+    }
+
+    private func handleDown(
+        _ event: CGEvent,
+        button: TrackpadPressButton
+    ) -> Unmanaged<CGEvent>? {
+        let captured: (
+            canSwallow: Bool,
+            onPress: ((Bool, TrackpadPressButton) -> PressDecision)?
+        )? = stateLock.withLock {
+            guard acceptingEvents else { return nil }
+            // A fresh press proves any up still owed was lost while the tap
+            // was disabled; never swallow an unrelated up.
+            switch button {
+            case .left: swallowsLeftUp = false
+            case .right: swallowsRightUp = false
+            }
+            return (
+                installedInterceptsStorage ?? interceptsPressesStorage,
+                onPressStorage
+            )
+        }
+        guard let captured else {
+            return Unmanaged.passUnretained(event)
+        }
+        let decision = captured.onPress?(captured.canSwallow, button)
+            ?? .passThrough
+        guard captured.canSwallow, decision == .swallow else {
+            return Unmanaged.passUnretained(event)
+        }
+        let swallowed = stateLock.withLock {
+            guard acceptingEvents else { return false }
+            switch button {
+            case .left: swallowsLeftUp = true
+            case .right: swallowsRightUp = true
+            }
+            return true
+        }
+        return swallowed ? nil : Unmanaged.passUnretained(event)
     }
 
     // MARK: - Tap thread install

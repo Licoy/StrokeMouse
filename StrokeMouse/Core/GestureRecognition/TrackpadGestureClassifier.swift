@@ -105,7 +105,7 @@ struct TrackpadGestureClassifier {
             session = nil
             isDraining = false
             guard current.isLocked
-                || (2...5).contains(current.ids.count)
+                || policy.sessionFingerRange.contains(current.ids.count)
             else {
                 return .rejected(.unsupported)
             }
@@ -134,7 +134,7 @@ struct TrackpadGestureClassifier {
                 return .rejected(.contactSetChanged)
             }
         } else if ids.isStrictSubset(of: current.ids),
-                  (2...5).contains(current.ids.count)
+                  policy.sessionFingerRange.contains(current.ids.count)
         {
             // A quick tap often lifts before the contacts have been stable
             // long enough to lock. The first lift ends formation: no finger
@@ -166,7 +166,7 @@ struct TrackpadGestureClassifier {
 
         updateKnownPositions(active, in: &current)
         if !current.isLocked,
-           (2...5).contains(current.ids.count),
+           policy.lockFingerRange.contains(current.ids.count),
            frame.timestamp - current.stableSince + Self.timeTolerance
                >= policy.stableContactDuration
         {
@@ -236,7 +236,7 @@ struct TrackpadGestureClassifier {
         endedAt: TimeInterval
     ) -> TrackpadClassifierEvent {
         let fingers = session.ids.count
-        guard (2...5).contains(fingers) else {
+        guard policy.sessionFingerRange.contains(fingers) else {
             return .rejected(.unsupported)
         }
         let start = centroid(session.baseline.values)
@@ -261,7 +261,9 @@ struct TrackpadGestureClassifier {
             startCentroid: start,
             endCentroid: end
         )
-        let rotationStrength = abs(rotation) / policy.minimumRotationRadians
+        let rotationStrength = policy.allowsRotation
+            ? abs(rotation) / policy.minimumRotationRadians
+            : 0
         let translationResidual = translationResidual(
             baseline: session.baseline,
             latest: session.latest,
@@ -299,7 +301,7 @@ struct TrackpadGestureClassifier {
             return .rejected(.unsupported)
         }
         if strongest.value < 1 - Self.geometryTolerance {
-            if (3...5).contains(fingers),
+            if policy.tapFingerRange.contains(fingers),
                endedAt - session.startedAt
                    <= policy.maximumTapDuration + Self.timeTolerance,
                session.maximumTravel.values.allSatisfy({
@@ -319,20 +321,24 @@ struct TrackpadGestureClassifier {
 
         switch strongest.kind {
         case .scale:
-            guard similarityResidual <= policy.maximumSimilarityResidual else {
+            guard policy.transformFingerRange.contains(fingers),
+                  similarityResidual <= policy.maximumSimilarityResidual
+            else {
                 return .rejected(.unsupported)
             }
             let direction: TrackpadPinchDirection = scale > 1 ? .outward : .inward
             return .recognized(.pinch(fingers: fingers, direction: direction))
         case .rotation:
-            guard similarityResidual <= policy.maximumSimilarityResidual else {
+            guard policy.transformFingerRange.contains(fingers),
+                  similarityResidual <= policy.maximumSimilarityResidual
+            else {
                 return .rejected(.unsupported)
             }
             let direction: TrackpadRotationDirection =
                 rotation < 0 ? .clockwise : .counterclockwise
             return .recognized(.rotate(fingers: fingers, direction: direction))
         case .translation:
-            guard (3...5).contains(fingers),
+            guard policy.swipeFingerRange.contains(fingers),
                   secondary == 0
                     || primary / secondary + Self.geometryTolerance
                         >= policy.swipeAxisRatio,

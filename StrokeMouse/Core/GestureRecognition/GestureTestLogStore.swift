@@ -213,7 +213,7 @@ struct GestureTestLogEntry: Codable, Sendable {
             resolvedSource = .modifierRuntime
             resolvedActivation = .modifier(key)
             selectedTrigger = .right
-        case .multitouch:
+        case .multitouch, .magicMouse:
             throw GestureTestLogEntryError.unsupportedSource
         }
         schemaVersion = 7

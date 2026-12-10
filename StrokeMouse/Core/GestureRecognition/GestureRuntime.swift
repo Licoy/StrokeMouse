@@ -159,6 +159,10 @@ final class GestureRuntime {
         var dragScrollHasPostedBegin = false
     }
 
+    /// Trackpad taps are three to five fingers, Magic Mouse taps two to four;
+    /// which of them can run is decided by the configured gestures.
+    nonisolated private static let tapResolverFingerRange = 2...5
+
     private struct DirectSession {
         let sequenceID: UInt64
         let revision: UInt64
@@ -168,6 +172,9 @@ final class GestureRuntime {
         let beganAt: TimeInterval
         var mode: SessionMode
         var classifier = TrackpadGestureClassifier()
+        var device: MultitouchDeviceKind = .trackpad
+        /// Parked fingers when the sequence began (Magic Mouse only).
+        var restingContacts: [TrackpadTouchContact] = []
         var centroid = CGPoint.zero
         var terminalEventReceived = false
         /// Sticky once the trackpad is pressed during this contact sequence.
@@ -180,6 +187,7 @@ final class GestureRuntime {
         let snapshot: GestureTargetSnapshot
         let tap: TrackpadTap
         let mode: SessionMode
+        var device: MultitouchDeviceKind = .trackpad
     }
 
     // Session and sample state changes up to 120 times per second. Observing it
@@ -243,6 +251,7 @@ final class GestureRuntime {
     private let drawCallbackGeneration = DrawCallbackGeneration()
     private let multitouchAdmission = MultitouchSessionAdmission()
     private let pressArbiter = TrackpadPressArbiter()
+    private let frameConditioner = MultitouchFrameConditioner()
     private let multitouchCallbackGeneration =
         MultitouchCallbackGeneration()
     private var multitouchSource: (any MultitouchFrameSource)?
@@ -314,10 +323,12 @@ final class GestureRuntime {
         let doubleClickInterval = max(0, doubleClickInterval)
         tapDoubleClickInterval = doubleClickInterval
         tapResolver = TrackpadTapSequenceResolver(
-            doubleClickInterval: doubleClickInterval
+            doubleClickInterval: doubleClickInterval,
+            fingerRange: Self.tapResolverFingerRange
         )
         clickResolver = TrackpadTapSequenceResolver(
-            doubleClickInterval: doubleClickInterval
+            doubleClickInterval: doubleClickInterval,
+            fingerRange: Self.tapResolverFingerRange
         )
         let drawCallbacks = drawCallbackGeneration
         let pendingMouseCapture = PendingMouseCapture()
@@ -620,8 +631,8 @@ final class GestureRuntime {
             }
         }
         let pressArbiter = pressArbiter
-        trackpadClickEventTap.onPress = { [weak self] canSwallow in
-            switch pressArbiter.press(canSwallow: canSwallow) {
+        trackpadClickEventTap.onPress = { [weak self] canSwallow, button in
+            switch pressArbiter.press(button: button, canSwallow: canSwallow) {
             case .unrelated, .observed:
                 return .passThrough
             case .click(let press):
@@ -1003,6 +1014,14 @@ final class GestureRuntime {
                 case .click: directClicks = true
                 case .swipe, .pinch, .rotate: break
                 }
+            case .magicMouse:
+                // Any press on the mouse must still mark its sequence, so a
+                // pressed hand never yields a tap or swipe.
+                direct = true
+                directTaps = true
+                if case .magicMouse(.click) = profile.input {
+                    directClicks = true
+                }
             case .mouseCombination(let combo):
                 if combo.isValid {
                     buttons.insert(.right)
@@ -1107,6 +1126,7 @@ final class GestureRuntime {
         }
         let admissionController = multitouchAdmission
         let pressArbiter = pressArbiter
+        let conditioner = frameConditioner
         let arbitrationGate = sessionGate
         let inputCoreQueue = inputCoreQueue
         let targetCapturer = targetCapturer
@@ -1128,6 +1148,7 @@ final class GestureRuntime {
                         guard callbackGeneration.isCurrent(callbackToken) else {
                             return
                         }
+                        for frame in conditioner.process(frame) {
                         let admission = admissionController.process(
                             frame,
                             gate: arbitrationGate
@@ -1176,6 +1197,7 @@ final class GestureRuntime {
                                 )
                             }
                         }
+                        }
                     }
                 },
                 onFailure: { [weak self] error in
@@ -1192,6 +1214,7 @@ final class GestureRuntime {
                         arbitrationGate.forceRelease(.multitouch)
                         admissionController.reset()
                         pressArbiter.reset()
+                        conditioner.reset()
                         DispatchQueue.main.async { [weak self] in
                             MainActor.assumeIsolated {
                                 guard callbackGeneration.isCurrent(
@@ -1258,10 +1281,12 @@ final class GestureRuntime {
         let arbitrationGate = sessionGate
         let admissionController = multitouchAdmission
         let pressArbiter = pressArbiter
+        let conditioner = frameConditioner
         inputCoreQueue.async { [weak self] in
             let releasedOwner = arbitrationGate.forceRelease(.multitouch)
             let resetSequence = admissionController.reset()
             pressArbiter.reset()
+            conditioner.reset()
             guard releasedOwner || resetSequence else { return }
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
@@ -2081,17 +2106,21 @@ final class GestureRuntime {
         snapshot: GestureTargetSnapshot
     ) -> Set<Int> {
         guard !admission.context.isDiagnostic else {
-            return Set(StandardFingerCount.allCases.map(\.rawValue))
+            return admission.source == .magicMouse
+                ? Set(1...5)
+                : Set(StandardFingerCount.allCases.map(\.rawValue))
         }
         return Set(
             targetedCandidates(for: admission, snapshot: snapshot)
                 .compactMap { targeted in
-                    guard case .trackpad(.click(let fingers, _)) =
-                        targeted.profile.input
-                    else {
+                    switch targeted.profile.input {
+                    case .trackpad(.click(let fingers, _)):
+                        return fingers.rawValue
+                    case .magicMouse(.click(let fingers, _)):
+                        return fingers.rawValue
+                    default:
                         return nil
                     }
-                    return fingers.rawValue
                 }
         )
     }
@@ -2326,9 +2355,15 @@ final class GestureRuntime {
             return
         }
         let frozenConfiguration = admission.context.configuration
+        let device = frame.device
         let profiles = frozenConfiguration.profiles.filter {
-            guard $0.isEnabled, case .trackpad = $0.input else { return false }
-            return true
+            guard $0.isEnabled else { return false }
+            switch ($0.input, device) {
+            case (.trackpad, .trackpad), (.magicMouse, .magicMouse):
+                return true
+            default:
+                return false
+            }
         }
         let mode: SessionMode = admission.context.isDiagnostic
             || !diagnosticTokens.isEmpty
@@ -2353,6 +2388,11 @@ final class GestureRuntime {
             snapshot: snapshot,
             beganAt: frame.timestamp,
             mode: mode,
+            classifier: TrackpadGestureClassifier(
+                policy: device == .magicMouse ? .magicMouse : .init()
+            ),
+            device: device,
+            restingContacts: frame.restingContacts,
             centroid: Self.centroid(contacts.map(\.position))
         )
         state.activeSession = GestureActiveSessionSummary(
@@ -2368,6 +2408,14 @@ final class GestureRuntime {
         session: DirectSession,
         timestamp: TimeInterval
     ) {
+        if session.device == .magicMouse {
+            handleMagicMouseRecognition(
+                classification,
+                session: session,
+                timestamp: timestamp
+            )
+            return
+        }
         switch classification {
         case .tap(let fingers):
             handleRawTap(
@@ -2386,7 +2434,7 @@ final class GestureRuntime {
                 return
             }
             executeDirect(
-                .swipe(count, direction.modelValue),
+                .trackpad(.swipe(count, direction.modelValue)),
                 profiles: session.profiles,
                 rules: session.rules,
                 snapshot: session.snapshot,
@@ -2398,7 +2446,7 @@ final class GestureRuntime {
                 return
             }
             executeDirect(
-                .pinch(count, direction.modelValue),
+                .trackpad(.pinch(count, direction.modelValue)),
                 profiles: session.profiles,
                 rules: session.rules,
                 snapshot: session.snapshot,
@@ -2410,12 +2458,75 @@ final class GestureRuntime {
                 return
             }
             executeDirect(
-                .rotate(count, direction.modelValue),
+                .trackpad(.rotate(count, direction.modelValue)),
                 profiles: session.profiles,
                 rules: session.rules,
                 snapshot: session.snapshot,
                 mode: session.mode
             )
+        }
+    }
+
+
+    private func handleMagicMouseRecognition(
+        _ classification: TrackpadGestureClassification,
+        session: DirectSession,
+        timestamp: TimeInterval
+    ) {
+        switch classification {
+        case .tap(let fingers) where fingers == 1:
+            // One finger only matters beside a parked one; it never waits for
+            // a second tap.
+            interruptPendingTapSequence()
+            guard session.restingContacts.count == 1,
+                  let resting = session.restingContacts.first
+            else {
+                recordOutcome(.noMatch, source: .multitouch)
+                return
+            }
+            executeDirect(
+                .magicMouse(.tipTap(
+                    session.centroid.x < resting.position.x ? .left : .right
+                )),
+                profiles: session.profiles,
+                rules: session.rules,
+                snapshot: session.snapshot,
+                mode: session.mode
+            )
+        case .tap(let fingers):
+            handleRawTap(
+                fingers: fingers,
+                centroid: session.centroid,
+                beganAt: session.beganAt,
+                timestamp: timestamp,
+                profiles: session.profiles,
+                rules: session.rules,
+                snapshot: session.snapshot,
+                mode: session.mode,
+                device: .magicMouse
+            )
+        case .swipe(let fingers, let direction):
+            guard let count = MagicMouseFingerCount(rawValue: fingers) else {
+                recordOutcome(.noMatch, source: .multitouch)
+                return
+            }
+            executeDirect(
+                .magicMouse(.swipe(count, direction.modelValue)),
+                profiles: session.profiles,
+                rules: session.rules,
+                snapshot: session.snapshot,
+                mode: session.mode
+            )
+        case .pinch(2, let direction):
+            executeDirect(
+                .magicMouse(.pinch(direction.modelValue)),
+                profiles: session.profiles,
+                rules: session.rules,
+                snapshot: session.snapshot,
+                mode: session.mode
+            )
+        case .pinch, .rotate:
+            recordOutcome(.noMatch, source: .multitouch)
         }
     }
 
@@ -2427,22 +2538,33 @@ final class GestureRuntime {
         profiles: [GestureProfile],
         rules: GestureAppRules,
         snapshot: GestureTargetSnapshot,
-        mode: SessionMode
+        mode: SessionMode,
+        device: MultitouchDeviceKind = .trackpad
     ) {
-        guard let count = StandardFingerCount(rawValue: fingers) else {
+        guard let single = Self.directTapInput(
+            device: device,
+            fingers: fingers,
+            tapCount: .single,
+            isClick: false
+        ), let double = Self.directTapInput(
+            device: device,
+            fingers: fingers,
+            tapCount: .double,
+            isClick: false
+        ) else {
             interruptPendingTapSequence()
             recordOutcome(.noMatch, source: .multitouch)
             return
         }
         let availability = TrackpadTapAvailability(
             hasSingle: hasDirectMatch(
-                .tap(count, .single),
+                single,
                 profiles: profiles,
                 rules: rules,
                 snapshot: snapshot
             ),
             hasDouble: hasDirectMatch(
-                .tap(count, .double),
+                double,
                 profiles: profiles,
                 rules: rules,
                 snapshot: snapshot
@@ -2458,13 +2580,14 @@ final class GestureRuntime {
             rules: rules,
             snapshot: snapshot,
             tap: TrackpadTap(
-                deviceID: 0,
+                deviceID: device == .magicMouse ? 1 : 0,
                 fingers: fingers,
                 centroid: centroid,
                 beganAt: sessionBeganAt,
                 timestamp: timestamp
             ),
-            mode: mode
+            mode: mode,
+            device: device
         )
         let previous = pendingTapContext
         let resolutions = tapResolver.register(
@@ -2579,7 +2702,8 @@ final class GestureRuntime {
         pendingTapTimer = nil
         pendingTapContext = nil
         tapResolver = TrackpadTapSequenceResolver(
-            doubleClickInterval: tapDoubleClickInterval
+            doubleClickInterval: tapDoubleClickInterval,
+            fingerRange: Self.tapResolverFingerRange
         )
     }
 
@@ -2625,14 +2749,17 @@ final class GestureRuntime {
         context: PendingTapContext,
         isClick: Bool = false
     ) {
-        guard let count = StandardFingerCount(
-            rawValue: context.tap.fingers
+        guard let input = Self.directTapInput(
+            device: context.device,
+            fingers: context.tap.fingers,
+            tapCount: tapCount,
+            isClick: isClick
         ) else {
             recordOutcome(.noMatch, source: .multitouch)
             return
         }
         executeDirect(
-            isClick ? .click(count, tapCount) : .tap(count, tapCount),
+            input,
             profiles: context.profiles,
             rules: context.rules,
             snapshot: context.snapshot,
@@ -2655,20 +2782,33 @@ final class GestureRuntime {
         session.terminalEventReceived = true
         directSession = session
         interruptPendingTapSequence()
-        guard let count = StandardFingerCount(rawValue: press.fingers) else {
+        guard session.device == press.device,
+              let single = Self.directTapInput(
+                  device: press.device,
+                  fingers: press.fingers,
+                  tapCount: .single,
+                  isClick: true
+              ),
+              let double = Self.directTapInput(
+                  device: press.device,
+                  fingers: press.fingers,
+                  tapCount: .double,
+                  isClick: true
+              )
+        else {
             interruptPendingClickSequence()
             recordOutcome(.noMatch, source: .multitouch)
             return
         }
         let availability = TrackpadTapAvailability(
             hasSingle: hasDirectMatch(
-                .click(count, .single),
+                single,
                 profiles: session.profiles,
                 rules: session.rules,
                 snapshot: session.snapshot
             ),
             hasDouble: hasDirectMatch(
-                .click(count, .double),
+                double,
                 profiles: session.profiles,
                 rules: session.rules,
                 snapshot: session.snapshot
@@ -2686,12 +2826,13 @@ final class GestureRuntime {
             rules: session.rules,
             snapshot: session.snapshot,
             tap: TrackpadTap(
-                deviceID: 0,
+                deviceID: press.device == .magicMouse ? 1 : 0,
                 fingers: press.fingers,
                 centroid: press.centroid,
                 timestamp: ProcessInfo.processInfo.systemUptime
             ),
-            mode: session.mode
+            mode: session.mode,
+            device: press.device
         )
         let previous = pendingClickContext
         let resolutions = clickResolver.register(
@@ -2794,8 +2935,33 @@ final class GestureRuntime {
         pendingClickTimer = nil
         pendingClickContext = nil
         clickResolver = TrackpadTapSequenceResolver(
-            doubleClickInterval: tapDoubleClickInterval
+            doubleClickInterval: tapDoubleClickInterval,
+            fingerRange: Self.tapResolverFingerRange
         )
+    }
+
+    nonisolated private static func directTapInput(
+        device: MultitouchDeviceKind,
+        fingers: Int,
+        tapCount: TapCount,
+        isClick: Bool
+    ) -> GestureInput? {
+        switch device {
+        case .trackpad:
+            guard let count = StandardFingerCount(rawValue: fingers) else {
+                return nil
+            }
+            return .trackpad(
+                isClick ? .click(count, tapCount) : .tap(count, tapCount)
+            )
+        case .magicMouse:
+            guard let count = MagicMouseFingerCount(rawValue: fingers) else {
+                return nil
+            }
+            return .magicMouse(
+                isClick ? .click(count, tapCount) : .tap(count, tapCount)
+            )
+        }
     }
 
     private func tapContext(
@@ -2809,7 +2975,7 @@ final class GestureRuntime {
     }
 
     private func hasDirectMatch(
-        _ gesture: DirectTrackpadGesture,
+        _ gesture: GestureInput,
         profiles: [GestureProfile],
         rules: GestureAppRules,
         snapshot: GestureTargetSnapshot
@@ -2826,7 +2992,7 @@ final class GestureRuntime {
     }
 
     private func executeDirect(
-        _ gesture: DirectTrackpadGesture,
+        _ gesture: GestureInput,
         profiles: [GestureProfile],
         rules: GestureAppRules,
         snapshot: GestureTargetSnapshot,

@@ -263,6 +263,7 @@ extension GestureInputSource {
         case .mouse: return .mouseDrawing
         case .modifier: return .trackpadDrawing
         case .multitouch: return .touchGesture
+        case .magicMouse: return .magicMouseGesture
         }
     }
 }

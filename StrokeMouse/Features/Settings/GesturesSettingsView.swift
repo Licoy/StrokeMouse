@@ -1665,7 +1665,7 @@ private struct GestureInputMiniPreview: View {
                     .background(.regularMaterial, in: Circle())
                     .offset(x: 15, y: -8)
             }
-        case .mouseButton, .mouseCombination:
+        case .mouseButton, .mouseCombination, .magicMouse:
             iconTile { EmptyView() }
         }
     }

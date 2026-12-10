@@ -20,6 +20,8 @@ extension GestureInput {
         case .trackpad: return .trackpad
         case .mouseButton: return .mouseButton
         case .mouseCombination: return .mouseCombination
+        // Placeholder until the settings UI learns about Magic Mouse.
+        case .magicMouse: return .trackpad
         }
     }
 
@@ -54,6 +56,8 @@ extension GestureInput {
             return gesture.displaySummary
         case .mouseCombination(let gesture):
             return gesture.displaySummary
+        case .magicMouse:
+            return "Magic Mouse"
         case .mouseButton(let gesture):
             if let key = gesture.modifier {
                 return String(
@@ -84,6 +88,8 @@ extension GestureInput {
             return "button.programmable"
         case .mouseCombination:
             return "computermouse.fill"
+        case .magicMouse:
+            return "computermouse"
         }
     }
 }

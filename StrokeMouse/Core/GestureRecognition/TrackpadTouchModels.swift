@@ -127,4 +127,37 @@ struct TrackpadRecognitionPolicy: Equatable, Sendable {
     var dominanceRatio: CGFloat = 1.30
     var maximumTranslationResidual: CGFloat = 0.45
     var maximumSimilarityResidual: CGFloat = 0.30
+    /// Finger counts a contact sequence may hold to form a session.
+    var sessionFingerRange: ClosedRange<Int> = 2...5
+    /// Finger counts that may lock the contact set once stable. A lone Magic
+    /// Mouse finger must not lock: the second finger of a gesture lands later.
+    var lockFingerRange: ClosedRange<Int> = 2...5
+    var tapFingerRange: ClosedRange<Int> = 3...5
+    var swipeFingerRange: ClosedRange<Int> = 3...5
+    /// Finger counts allowed to pinch or rotate.
+    var transformFingerRange: ClosedRange<Int> = 2...5
+    var allowsRotation = true
+
+    /// Magic Mouse: coordinates are in surface-width units, fingers rest on
+    /// the surface while the mouse is held, and one finger only serves TipTap.
+    static let magicMouse: Self = {
+        var policy = Self()
+        policy.sessionFingerRange = 1...4
+        policy.lockFingerRange = 2...4
+        policy.tapFingerRange = 1...4
+        policy.swipeFingerRange = 2...4
+        policy.transformFingerRange = 2...2
+        policy.allowsRotation = false
+        policy.maximumLandingSpread = 0.16
+        policy.formingTimeout = 0.25
+        // The last of up to 0.16 s of staggered landings plus this stays
+        // inside the forming timeout, and a second finger that lands late
+        // is not mistaken for a changed contact set.
+        policy.stableContactDuration = 0.09
+        policy.groupedReleaseDuration = 0.15
+        policy.maximumTapDuration = 0.40
+        policy.maximumTapTravel = 0.04
+        policy.minimumSwipeDistance = 0.10
+        return policy
+    }()
 }

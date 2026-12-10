@@ -56,6 +56,8 @@ struct GestureInputEditorView: View {
                 mouseButtonEditor
             case .mouseCombination:
                 MouseCombinationEditor(gesture: combinationGesture, sampleState: $sampleState)
+            case .magicMouse:
+                EmptyView()
             }
         }
     }
@@ -321,7 +323,7 @@ struct GestureInputEditorView: View {
                 case .drawn(let drawn):
                     if case .mouse = drawn.activation { return .mouseDraw }
                     return .modifierDraw
-                case .trackpad:
+                case .trackpad, .magicMouse:
                     return .directTrackpad
                 case .mouseButton:
                     return .mouseButton

@@ -3980,6 +3980,266 @@ final class GestureRuntimeTests: XCTestCase {
         ]
     }
 
+    // MARK: - Magic Mouse
+
+    private func mmProfile(_ gesture: MagicMouseGesture) -> GestureProfile {
+        GestureProfile(name: "MM \(gesture)", input: .magicMouse(gesture))
+    }
+
+    private func mmFrame(
+        at timestamp: TimeInterval,
+        _ points: [Int: CGPoint]
+    ) -> TrackpadTouchFrame {
+        TrackpadTouchFrame(
+            timestamp: timestamp,
+            contacts: points.sorted { $0.key < $1.key }.map {
+                TrackpadTouchContact(id: $0.key, phase: .moved, position: $0.value)
+            },
+            device: .magicMouse,
+            surfaceAspect: 1.758
+        )
+    }
+
+    /// Emits frames every 15 ms in [from, to] with fixed points.
+    private func mmHold(
+        _ source: RuntimeMultitouchSource,
+        from: TimeInterval,
+        to: TimeInterval,
+        _ points: [Int: CGPoint]
+    ) {
+        var time = from
+        while time <= to + 1e-9 {
+            source.emit(mmFrame(at: time, points))
+            time += 0.015
+        }
+    }
+
+    private func makeMMRuntime(
+        profiles: [GestureProfile],
+        doubleClickInterval: TimeInterval = 0.30
+    ) throws -> (GestureRuntime, RuntimeMultitouchSource, RuntimeTrackpadClickSource) {
+        let source = RuntimeMultitouchSource()
+        let click = RuntimeTrackpadClickSource()
+        let runtime = makeRuntime(
+            source: source,
+            click: click,
+            doubleClickInterval: doubleClickInterval
+        )
+        try runtime.apply(configuration(revision: 1, enabled: true, profiles: profiles))
+        return (runtime, source, click)
+    }
+
+    func testMagicMouseTipTapRightAndLeft() async throws {
+        let right = mmProfile(.tipTap(.right))
+        let left = mmProfile(.tipTap(.left))
+        let (runtime, source, _) = try makeMMRuntime(profiles: [right, left])
+        var matches: [UUID] = []
+        runtime.onMatch = { matches.append($0.profile.id) }
+        let rest = CGPoint(x: 0.4, y: 0.5)
+
+        mmHold(source, from: 0, to: 0.6, [1: rest])
+        mmHold(source, from: 0.615, to: 0.69, [1: rest, 2: CGPoint(x: 0.7, y: 0.5)])
+        source.emit(mmFrame(at: 0.705, [1: rest]))
+        mmHold(source, from: 0.72, to: 0.8, [1: rest])
+        source.emit(mmFrame(at: 0.82, [:]))
+        await drainMainActor()
+        XCTAssertEqual(matches, [right.id])
+
+        mmHold(source, from: 2, to: 2.6, [1: rest])
+        mmHold(source, from: 2.615, to: 2.69, [1: rest, 2: CGPoint(x: 0.1, y: 0.5)])
+        source.emit(mmFrame(at: 2.705, [1: rest]))
+        source.emit(mmFrame(at: 2.8, [:]))
+        await drainMainActor()
+        XCTAssertEqual(matches, [right.id, left.id])
+    }
+
+    func testMagicMouseOneFingerTapWithoutRestingFingerIsQuiet() async throws {
+        let (runtime, source, _) = try makeMMRuntime(profiles: [mmProfile(.tipTap(.right))])
+        var matches = 0
+        runtime.onMatch = { _ in matches += 1 }
+        mmHold(source, from: 0, to: 0.08, [1: CGPoint(x: 0.4, y: 0.5)])
+        source.emit(mmFrame(at: 0.1, [:]))
+        await drainMainActor()
+        XCTAssertEqual(matches, 0)
+    }
+
+    func testMagicMouseMultiFingerTapsSingleAndDouble() async throws {
+        for fingers in 2...4 {
+            let count = try XCTUnwrap(MagicMouseFingerCount(rawValue: fingers))
+            let single = mmProfile(.tap(count, .single))
+            let double = mmProfile(.tap(count, .double))
+            let (runtime, source, _) = try makeMMRuntime(profiles: [single, double])
+            var matches: [UUID] = []
+            runtime.onMatch = { matches.append($0.profile.id) }
+            let points = Dictionary(uniqueKeysWithValues: (0..<fingers).map {
+                ($0 + 1, CGPoint(x: 0.2 + 0.15 * Double($0), y: 0.5))
+            })
+
+            mmHold(source, from: 0, to: 0.12, points)
+            source.emit(mmFrame(at: 0.15, [:]))
+            mmHold(source, from: 0.2, to: 0.32, points)
+            source.emit(mmFrame(at: 0.35, [:]))
+            await drainMainActor()
+            XCTAssertEqual(matches, [double.id], "\(fingers) fingers, double")
+
+            matches = []
+            mmHold(source, from: 3, to: 3.12, points)
+            source.emit(mmFrame(at: 3.15, [:]))
+            try await Task.sleep(nanoseconds: 450_000_000)
+            await drainMainActor()
+            XCTAssertEqual(matches, [single.id], "\(fingers) fingers, single")
+        }
+    }
+
+    func testMagicMouseSwipeAndPinch() async throws {
+        let swipe = mmProfile(.swipe(.three, .down))
+        let pinch = mmProfile(.pinch(.outward))
+        let (runtime, source, _) = try makeMMRuntime(profiles: [swipe, pinch])
+        var matches: [UUID] = []
+        runtime.onMatch = { matches.append($0.profile.id) }
+
+        var time = 0.0
+        for step in 0...12 {
+            let y = 0.7 - 0.03 * Double(step)
+            source.emit(mmFrame(at: time, [
+                1: CGPoint(x: 0.3, y: y), 2: CGPoint(x: 0.45, y: y), 3: CGPoint(x: 0.6, y: y),
+            ]))
+            time += 0.015
+        }
+        source.emit(mmFrame(at: time + 0.01, [:]))
+        await drainMainActor()
+        XCTAssertEqual(matches, [swipe.id])
+
+        time = 3
+        for step in 0...12 {
+            let spread = 0.05 + 0.012 * Double(step)
+            source.emit(mmFrame(at: time, [
+                1: CGPoint(x: 0.5 - spread, y: 0.5), 2: CGPoint(x: 0.5 + spread, y: 0.5),
+            ]))
+            time += 0.015
+        }
+        source.emit(mmFrame(at: time + 0.01, [:]))
+        await drainMainActor()
+        XCTAssertEqual(matches, [swipe.id, pinch.id])
+    }
+
+    func testMagicMouseClickCountsRestingFingersAndSurvivesAFlicker() async throws {
+        let click = mmProfile(.click(.three, .single))
+        let (runtime, source, tap) = try makeMMRuntime(profiles: [click])
+        var matches: [UUID] = []
+        runtime.onMatch = { matches.append($0.profile.id) }
+        let points: [Int: CGPoint] = [
+            1: CGPoint(x: 0.2, y: 0.5), 2: CGPoint(x: 0.4, y: 0.5), 3: CGPoint(x: 0.6, y: 0.5),
+        ]
+
+        mmHold(source, from: 0, to: 0.6, points)
+        XCTAssertTrue(tap.press())
+        await drainMainActor()
+        XCTAssertEqual(matches, [click.id])
+
+        // A finger leaves and returns as a new contact before the next press.
+        mmHold(source, from: 0.7, to: 0.9, [1: points[1]!, 2: points[2]!])
+        mmHold(source, from: 0.915, to: 1.0, [1: points[1]!, 2: points[2]!, 9: points[3]!])
+        XCTAssertTrue(tap.press())
+        await drainMainActor()
+        XCTAssertEqual(matches, [click.id, click.id])
+    }
+
+    func testMagicMouseRightPressSwallowedOnlyWhenArmedAndUnmatchedPassesThrough() async throws {
+        let click = mmProfile(.click(.two, .single))
+        let (runtime, source, tap) = try makeMMRuntime(profiles: [click])
+        withExtendedLifetime(runtime) {}
+        let two: [Int: CGPoint] = [1: CGPoint(x: 0.3, y: 0.5), 2: CGPoint(x: 0.5, y: 0.5)]
+        mmHold(source, from: 0, to: 0.5, two)
+        XCTAssertTrue(tap.press(button: .right))
+        XCTAssertTrue(tap.press(button: .left))
+
+        let three: [Int: CGPoint] = [
+            1: CGPoint(x: 0.2, y: 0.5), 2: CGPoint(x: 0.4, y: 0.5), 3: CGPoint(x: 0.6, y: 0.5),
+        ]
+        source.emit(mmFrame(at: 5, [:]))
+        mmHold(source, from: 6, to: 6.5, three)
+        XCTAssertFalse(tap.press(button: .right))
+        XCTAssertFalse(tap.press(button: .left))
+        withExtendedLifetime(runtime) {}
+    }
+
+    func testTrackpadRightPressIsUnaffectedByTouchGestures() async throws {
+        let source = RuntimeMultitouchSource()
+        let click = RuntimeTrackpadClickSource()
+        let tapProfile = directProfile(name: "Tap", gesture: .tap(.three, .single))
+        let runtime = makeRuntime(source: source, click: click)
+        var matches: [UUID] = []
+        runtime.onMatch = { matches.append($0.profile.id) }
+        try runtime.apply(configuration(revision: 1, enabled: true, profiles: [tapProfile]))
+
+        source.emit(frame(at: 1, points: basePoints()))
+        XCTAssertFalse(click.press(button: .right))
+        source.emit(frame(at: 1.07, points: basePoints()))
+        source.emit(frame(at: 1.12, points: [:]))
+        await drainMainActor()
+
+        XCTAssertEqual(matches, [tapProfile.id], "Secondary click does not mark a trackpad sequence")
+    }
+
+    func testSequenceLatchesTheDeviceThatStartedIt() async throws {
+        let trackpadSwipe = shortcutProfile(name: "Trackpad")
+        let mouseTap = mmProfile(.tap(.two, .single))
+        let source = RuntimeMultitouchSource()
+        let runtime = makeRuntime(source: source)
+        var matches: [UUID] = []
+        runtime.onMatch = { matches.append($0.profile.id) }
+        try runtime.apply(configuration(
+            revision: 1,
+            enabled: true,
+            profiles: [trackpadSwipe, mouseTap]
+        ))
+
+        source.emit(frame(at: 1, points: basePoints()))
+        // A Magic Mouse tap in the middle of the trackpad sequence is ignored.
+        let two: [Int: CGPoint] = [1: CGPoint(x: 0.3, y: 0.5), 2: CGPoint(x: 0.5, y: 0.5)]
+        mmHold(source, from: 1.01, to: 1.13, two)
+        source.emit(mmFrame(at: 1.15, [:]))
+        source.emit(frame(at: 1.2, points: [:]))
+        await drainMainActor()
+        XCTAssertTrue(matches.isEmpty)
+
+        mmHold(source, from: 2, to: 2.12, two)
+        source.emit(mmFrame(at: 2.15, [:]))
+        await drainMainActor()
+        XCTAssertEqual(matches, [mouseTap.id])
+    }
+
+    func testMagicMouseSequenceDoesNotBlockMouseDrawing() async throws {
+        let source = RuntimeMultitouchSource()
+        let mouse = RuntimeMouseEventSource()
+        let runtime = GestureRuntime(
+            permissionManager: RuntimePermissionProvider(trusted: true),
+            actionExecutor: ActionExecutor(),
+            targetCapturer: RuntimeTargetCapturer(),
+            mouseEventTap: mouse,
+            trackpadClickEventTap: RuntimeTrackpadClickSource(),
+            multitouchSourceFactory: { source }
+        )
+        let draw = drawnShortcutProfile(
+            id: UUID(),
+            name: "Right",
+            activation: .mouse(GestureTrigger(button: .right))
+        )
+        try runtime.apply(configuration(
+            revision: 1,
+            enabled: true,
+            profiles: [draw, mmProfile(.tap(.two, .single))]
+        ))
+
+        let two: [Int: CGPoint] = [1: CGPoint(x: 0.3, y: 0.5), 2: CGPoint(x: 0.5, y: 0.5)]
+        mmHold(source, from: 0, to: 0.5, two)
+        await drainMainActor()
+
+        XCTAssertTrue(mouse.press(.right, at: CGPoint(x: 20, y: 300)))
+        mouse.release(.right, at: CGPoint(x: 20, y: 100))
+    }
+
     private func drainMainActor() async {
         for _ in 0..<8 {
             await Task.yield()
@@ -4029,7 +4289,7 @@ private final class RuntimeMultitouchSource: MultitouchFrameSource {
 
 private final class RuntimeTrackpadClickSource: TrackpadClickEventSource {
     var interceptsPresses = false
-    var onPress: ((Bool) -> TrackpadClickEventTap.PressDecision)?
+    var onPress: ((Bool, TrackpadPressButton) -> TrackpadClickEventTap.PressDecision)?
     private(set) var isActive = false
     private(set) var installedIntercepts = false
 
@@ -4045,9 +4305,10 @@ private final class RuntimeTrackpadClickSource: TrackpadClickEventSource {
 
     /// Returns whether the physical left down was swallowed.
     @discardableResult
-    func press() -> Bool {
+    func press(button: TrackpadPressButton = .left) -> Bool {
         guard isActive else { return false }
-        return onPress?(installedIntercepts) == .swallow && installedIntercepts
+        return onPress?(installedIntercepts, button) == .swallow
+            && installedIntercepts
     }
 }
 

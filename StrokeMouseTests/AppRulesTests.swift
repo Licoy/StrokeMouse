@@ -471,7 +471,7 @@ final class AppRulesTests: XCTestCase {
         let data = try JSONEncoder().encode(narrowed)
         XCTAssertEqual(
             try JSONDecoder().decode([String].self, from: data),
-            ["mouseDrawing", "mouseButton", "trackpadDrawing", "touchGesture", "exact"]
+            ["mouseDrawing", "mouseButton", "trackpadDrawing", "touchGesture", "magicMouseGesture", "exact"]
         )
         XCTAssertEqual(try JSONDecoder().decode(SuppressedGlobalInputs.self, from: data), narrowed)
 

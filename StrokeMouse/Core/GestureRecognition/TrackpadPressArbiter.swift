@@ -1,11 +1,18 @@
 import CoreGraphics
 import Foundation
 
+/// The physical button behind a press edge.
+enum TrackpadPressButton: Equatable, Sendable {
+    case left
+    case right
+}
+
 /// A physical press made while a grouped set of fingers rested on the trackpad.
 struct TrackpadPress: Equatable, Sendable {
     let sequenceID: UInt64
     let fingers: Int
     let centroid: CGPoint
+    var device: MultitouchDeviceKind = .trackpad
 }
 
 enum TrackpadPressResolution: Equatable, Sendable {
@@ -31,6 +38,9 @@ final class TrackpadPressArbiter: @unchecked Sendable {
         var hasLifted = false
         var armedFingerCounts: Set<Int> = []
         var wasPressed = false
+        var device: MultitouchDeviceKind = .trackpad
+        /// Magic Mouse only: parked fingers that still touch the surface.
+        var resting: [CGPoint] = []
     }
 
     private static let timeTolerance: TimeInterval = 1e-9
@@ -65,7 +75,9 @@ final class TrackpadPressArbiter: @unchecked Sendable {
                     landedAt: frame.timestamp,
                     lastLandingAt: frame.timestamp,
                     active: active,
-                    origins: active
+                    origins: active,
+                    device: frame.device,
+                    resting: frame.restingContacts.map(\.position)
                 )
                 return false
             }
@@ -84,6 +96,7 @@ final class TrackpadPressArbiter: @unchecked Sendable {
                 }
             }
             current.active = active
+            current.resting = frame.restingContacts.map(\.position)
             sequence = current
             return current.wasPressed
         }
@@ -98,14 +111,41 @@ final class TrackpadPressArbiter: @unchecked Sendable {
         }
     }
 
-    /// Classifies a left-button down. Every press marks its sequence so the
-    /// lift never also yields a tap; only a grouped, resting, armed contact
-    /// set may become a click, and only when the tap can swallow the edge.
-    func press(canSwallow: Bool) -> TrackpadPressResolution {
+    /// Classifies a button down. Every press marks its sequence so the lift
+    /// never also yields a tap; only an armed contact set may become a click,
+    /// and only when the tap can swallow the edge.
+    ///
+    /// Trackpad: left button only, and the fingers must be grouped, resting
+    /// and unmoved. Magic Mouse: either button, and only the number of
+    /// fingers on the surface at that instant counts, because fingers briefly
+    /// leave and return while the mouse is pressed.
+    func press(
+        button: TrackpadPressButton = .left,
+        canSwallow: Bool
+    ) -> TrackpadPressResolution {
         lock.withLock {
             guard var current = sequence else { return .unrelated }
+            if current.device == .trackpad, button == .right {
+                // A two-finger secondary click belongs to the system.
+                return .unrelated
+            }
             current.wasPressed = true
             sequence = current
+            if current.device == .magicMouse {
+                let surface = Array(current.active.values) + current.resting
+                let fingers = surface.count
+                guard canSwallow,
+                      current.armedFingerCounts.contains(fingers)
+                else {
+                    return .observed
+                }
+                return .click(TrackpadPress(
+                    sequenceID: current.id,
+                    fingers: fingers,
+                    centroid: Self.centroid(of: surface),
+                    device: .magicMouse
+                ))
+            }
             let fingers = current.active.count
             guard canSwallow,
                   current.armedFingerCounts.contains(fingers),
@@ -116,18 +156,23 @@ final class TrackpadPressArbiter: @unchecked Sendable {
             else {
                 return .observed
             }
-            let sum = current.active.values.reduce(CGPoint.zero) {
-                CGPoint(x: $0.x + $1.x, y: $0.y + $1.y)
-            }
             return .click(TrackpadPress(
                 sequenceID: current.id,
                 fingers: fingers,
-                centroid: CGPoint(
-                    x: sum.x / CGFloat(fingers),
-                    y: sum.y / CGFloat(fingers)
-                )
+                centroid: Self.centroid(of: Array(current.active.values))
             ))
         }
+    }
+
+    private static func centroid(of points: [CGPoint]) -> CGPoint {
+        guard !points.isEmpty else { return .zero }
+        let sum = points.reduce(CGPoint.zero) {
+            CGPoint(x: $0.x + $1.x, y: $0.y + $1.y)
+        }
+        return CGPoint(
+            x: sum.x / CGFloat(points.count),
+            y: sum.y / CGFloat(points.count)
+        )
     }
 
     func reset() {
