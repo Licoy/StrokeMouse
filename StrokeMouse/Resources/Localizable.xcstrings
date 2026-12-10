@@ -42124,6 +42124,558 @@
           }
         }
       }
+    },
+    "inputKind.magicMouseGesture": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse Gestures"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse 手势"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse 手勢"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse 제스처"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse ジェスチャ"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Жесты Magic Mouse"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestes Magic Mouse"
+          }
+        }
+      }
+    },
+    "gestures.inputFilter.magicMouse": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse Gestures"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse 手势"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse 手勢"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse 제스처"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse ジェスチャ"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Жесты Magic Mouse"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestes Magic Mouse"
+          }
+        }
+      }
+    },
+    "editor.input.magicMouse": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse Gestures"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse 手势"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse 手勢"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse 제스처"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse ジェスチャ"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Жесты Magic Mouse"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestes Magic Mouse"
+          }
+        }
+      }
+    },
+    "gestures.add.magicMouse": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse Gestures"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse 手势"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse 手勢"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse 제스처"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magic Mouse ジェスチャ"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Жесты Magic Mouse"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestes Magic Mouse"
+          }
+        }
+      }
+    },
+    "magicMouse.tipTap.left": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left TipTap"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左侧 TipTap"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左側 TipTap"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "왼쪽 TipTap"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左側 TipTap"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TipTap слева"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TipTap à gauche"
+          }
+        }
+      }
+    },
+    "magicMouse.tipTap.right": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right TipTap"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右侧 TipTap"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右側 TipTap"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "오른쪽 TipTap"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右側 TipTap"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TipTap справа"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TipTap à droite"
+          }
+        }
+      }
+    },
+    "editor.magicMouse.category.tipTap": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TipTap"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TipTap"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TipTap"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TipTap"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TipTap"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TipTap"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TipTap"
+          }
+        }
+      }
+    },
+    "editor.magicMouse.side": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Side"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "位置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "位置"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "위치"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "位置"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сторона"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Côté"
+          }
+        }
+      }
+    },
+    "editor.magicMouse.tipTapHint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rest one finger on the surface and tap once beside it with another finger; left or right is judged from the resting finger."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一指搭在表面上不动，另一指在其左侧或右侧轻点一下；左右以搭着的手指为准"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一指搭在表面上不動，另一指在其左側或右側輕點一下；左右以搭著的手指為準"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "한 손가락은 표면에 올려 둔 채 다른 손가락으로 그 왼쪽이나 오른쪽을 한 번 탭하세요. 좌우는 올려 둔 손가락을 기준으로 합니다."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1本の指を表面に置いたまま、別の指でその左側または右側を1回タップします。左右は置いている指が基準です。"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Держите один палец на поверхности и коснитесь другим пальцем слева или справа от него; сторона определяется по неподвижному пальцу."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gardez un doigt posé sur la surface et touchez une fois à côté avec un autre doigt ; gauche ou droite se juge par rapport au doigt posé."
+          }
+        }
+      }
+    },
+    "editor.magicMouse.clickHint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressing the mouse while this many fingers touch its surface (resting fingers included) runs the gesture instead of a normal click."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表面上恰有这么多手指时按下鼠标（搭着的手指也计入）会执行此手势，不再产生普通点击"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表面上恰有這麼多手指時按下滑鼠（搭著的手指也計入）會執行此手勢，不再產生一般的按一下"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "표면에 이 개수의 손가락이 닿은 상태에서 마우스를 누르면(올려 둔 손가락 포함) 일반 클릭 대신 이 제스처가 실행됩니다."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表面にこの本数の指が触れた状態でマウスを押すと（置いたままの指も含む）、通常のクリックの代わりにこのジェスチャが実行されます。"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажатие на мышь, когда на поверхности столько пальцев (включая лежащие), выполняет жест вместо обычного щелчка."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyer sur la souris avec ce nombre de doigts sur la surface (doigts posés inclus) exécute le geste au lieu d’un clic normal."
+          }
+        }
+      }
+    },
+    "editor.magicMouse.conflict.swipe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflicts with the macOS “Swipe between full-screen apps” and “Swipe between pages” mouse gestures; turn them off in System Settings › Mouse."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与系统“在全屏幕 App 之间轻扫”和“在页面之间轻扫”冲突，需在 系统设置 › 鼠标 中关闭"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "與系統“在全螢幕 App 之間輕掃”和“在頁面之間輕掃”衝突，需在 系統設定 › 滑鼠 中關閉"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS의 “전체 화면 앱 간 살짝 쓸기” 및 “페이지 간 살짝 쓸기” 마우스 제스처와 충돌하므로 시스템 설정 › 마우스에서 꺼야 합니다."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS の「フルスクリーンアプリケーション間をスワイプ」および「ページ間をスワイプ」と競合するため、システム設定 › マウスでオフにしてください。"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Конфликтует с жестами мыши macOS «Смахивание между полноэкранными приложениями» и «Смахивание между страницами»; отключите их в Системных настройках › Мышь."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre en conflit avec les gestes souris macOS « Balayer entre les apps en plein écran » et « Balayer entre les pages » ; désactivez-les dans Réglages Système › Souris."
+          }
+        }
+      }
+    },
+    "editor.magicMouse.conflict.doubleTap": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflicts with the macOS “Mission Control” mouse gesture (double-tap with two fingers); turn it off in System Settings › Mouse."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与系统“调度中心”（双指轻点两下）冲突，需在 系统设置 › 鼠标 中关闭"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "與系統“Mission Control”（雙指輕點兩下）衝突，需在 系統設定 › 滑鼠 中關閉"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS의 “Mission Control”(두 손가락으로 두 번 탭) 마우스 제스처와 충돌하므로 시스템 설정 › 마우스에서 꺼야 합니다."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS の「Mission Control」（2本指でダブルタップ）と競合するため、システム設定 › マウスでオフにしてください。"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Конфликтует с жестом мыши macOS «Mission Control» (двойное касание двумя пальцами); отключите его в Системных настройках › Мышь."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre en conflit avec le geste souris macOS « Mission Control » (double toucher à deux doigts) ; désactivez-le dans Réglages Système › Souris."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

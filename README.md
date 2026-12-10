@@ -40,6 +40,7 @@ Custom mouse and trackpad gestures for macOS. Draw a stroke while holding a mous
 - **Trackpad Draw**: hold exactly one of Fn / Control / Option / Shift / Command (Fn by default) and move the pointer; pressing an additional supported modifier cancels that recognition attempt
 - **Experimental Touch Gestures**: the built-in trackpad supports 40 gesture classes—three- to five-finger taps, double taps, clicks, double clicks, and four-way swipes, plus two- to five-finger pinches, spreads, and clockwise / counterclockwise rotations
 - **Touch Gestures master switch**: disable Touch Gestures without deleting configured gestures; private-backend failures degrade only the trackpad channel, leaving mouse and Trackpad Draw available
+- **Magic Mouse Gestures**: 28 two-finger-and-up gestures on the Magic Mouse surface—two- to four-finger taps, double taps, clicks, double clicks, and four-way swipes, two-finger pinches and spreads, plus TipTap left / right; fingers resting on the surface are not counted, and the Touch Gestures master switch controls them too
 - **Scroll enhancement**: reverse the mouse wheel and the trackpad / Magic Mouse independently on each axis, and optionally smooth notched wheel scrolling (gentle / standard / responsive, or custom speed, duration, and acceleration). Exclusions match the frontmost app. These settings stay on this Mac and are not part of backup sync. Other scroll utilities can double-process events; apps that only read whole-line ticks (some games, VMs, remote desktops) should be excluded
 - **Per-gesture target**: choose the frontmost app or the app under the pointer at trigger-down; when a regular window exists, its exact window is frozen too, and app-scope checks and target-aware actions always reuse that target
 - **Free-path recognition**: record 1–5 samples per gesture (3 recommended), with the best-matching sample winning; elastic arc-length alignment that compares stroke direction first and position second, so curves, wobble and small end hooks are tolerated while reversed, mirrored, truncated or clearly extended strokes are rejected; live stroke HUD while holding the trigger that names the gesture releasing would run
@@ -105,7 +106,13 @@ The 40 supported Touch Gesture classes are:
 | Rotate | Two / three / four / five | Counterclockwise, clockwise | 8 |
 | **Total** |  |  | **40** |
 
-The first release does not support two-finger taps / swipes, modifier combinations, specific finger identities, continuously repeated actions, or user-adjustable recognition thresholds.
+On the trackpad, the first release does not support two-finger taps / swipes, modifier combinations, specific finger identities, continuously repeated actions, or user-adjustable recognition thresholds.
+
+### Magic Mouse Gestures
+
+28 Magic Mouse surface gestures are supported, all starting with two fingers: two- to four-finger taps / double taps (6), clicks / double clicks (6), four-way swipes (12), two-finger pinches / spreads (2), and TipTap left / right (2: one finger rests while another taps once beside it). They have been verified on the Magic Mouse 2. Fingers resting on the surface are not counted, a click only counts the fingers on the surface at the moment of the press, and a Magic Mouse sequence never occupies the gesture arbiter, so right-button drawing, button mappings, and mouse combinations keep working.
+
+StrokeMouse does not intercept system gestures here either: in System Settings › Mouse, turn off “Swipe between pages” / “Swipe between full-screen apps” (two-finger left / right swipes) and “Mission Control” (two-finger double tap) if they clash with a gesture you bind. After a Bluetooth mouse wakes from sleep, the device is picked up again automatically.
 
 ## Build & run
 

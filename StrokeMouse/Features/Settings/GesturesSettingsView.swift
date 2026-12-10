@@ -686,6 +686,33 @@ struct GesturesSettingsView: View {
                             )
                         }
                     }
+                    Menu(L10n.string("gestures.add.magicMouse")) {
+                        Button(L10n.string("editor.direct.category.tap")) {
+                            editorProfile = makeNewProfile(
+                                input: .magicMouse(.tap(.two, .single))
+                            )
+                        }
+                        Button(L10n.string("editor.direct.category.click")) {
+                            editorProfile = makeNewProfile(
+                                input: .magicMouse(.click(.two, .single))
+                            )
+                        }
+                        Button(L10n.string("editor.direct.category.swipe")) {
+                            editorProfile = makeNewProfile(
+                                input: .magicMouse(.swipe(.two, .up))
+                            )
+                        }
+                        Button(L10n.string("editor.direct.transform.pinch")) {
+                            editorProfile = makeNewProfile(
+                                input: .magicMouse(.pinch(.outward))
+                            )
+                        }
+                        Button(L10n.string("editor.magicMouse.category.tipTap")) {
+                            editorProfile = makeNewProfile(
+                                input: .magicMouse(.tipTap(.right))
+                            )
+                        }
+                    }
                     Menu(L10n.string("gestures.add.presets")) {
                         ForEach(TrackpadGesturePresetCatalog.balanced) { preset in
                             Button(L10n.string(preset.nameKey)) {
@@ -1201,7 +1228,7 @@ struct GesturesSettingsView: View {
             return true
         }
         let needsConfirmation = profiles.contains { profile in
-            guard case .trackpad = profile.input else { return false }
+            guard profile.input.isTouchSurfaceGesture else { return false }
             return includesDisabled || profile.isEnabled
         }
         guard needsConfirmation else { return true }
@@ -1665,7 +1692,15 @@ private struct GestureInputMiniPreview: View {
                     .background(.regularMaterial, in: Circle())
                     .offset(x: 15, y: -8)
             }
-        case .mouseButton, .mouseCombination, .magicMouse:
+        case .magicMouse(let gesture):
+            iconTile {
+                Text("\(gesture.fingerCount)")
+                    .font(.system(size: 8, weight: .bold))
+                    .padding(2)
+                    .background(.regularMaterial, in: Circle())
+                    .offset(x: 15, y: -8)
+            }
+        case .mouseButton, .mouseCombination:
             iconTile { EmptyView() }
         }
     }

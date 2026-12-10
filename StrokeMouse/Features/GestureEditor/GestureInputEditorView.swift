@@ -6,9 +6,28 @@ private enum GestureEditorInputKind: String, CaseIterable, Identifiable {
     case mouseCombination
     case modifierDraw
     case directTrackpad
+    case magicMouse
 
     var id: String { rawValue }
     var titleKey: String { "editor.input.\(rawValue)" }
+}
+
+private enum MagicMouseGestureCategory: String, CaseIterable, Identifiable {
+    case tap
+    /// Physically presses the mouse while fingers touch its surface.
+    case click
+    case swipe
+    case pinch
+    case tipTap
+
+    var id: String { rawValue }
+    var titleKey: String {
+        switch self {
+        case .tap, .click, .swipe: return "editor.direct.category.\(rawValue)"
+        case .pinch: return "editor.direct.transform.pinch"
+        case .tipTap: return "editor.magicMouse.category.tipTap"
+        }
+    }
 }
 
 private enum DirectGestureCategory: String, CaseIterable, Identifiable {
@@ -56,8 +75,8 @@ struct GestureInputEditorView: View {
                 mouseButtonEditor
             case .mouseCombination:
                 MouseCombinationEditor(gesture: combinationGesture, sampleState: $sampleState)
-            case .magicMouse:
-                EmptyView()
+            case .magicMouse(let gesture):
+                magicMouseEditor(gesture)
             }
         }
     }
@@ -247,6 +266,221 @@ struct GestureInputEditorView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    @ViewBuilder
+    private func magicMouseEditor(
+        _ gesture: MagicMouseGesture
+    ) -> some View {
+        inputCard
+
+        VStack(alignment: .leading, spacing: 10) {
+            labeledSegmentedPicker(
+                title: L10n.string("editor.direct.category"),
+                selection: magicMouseCategory
+            ) {
+                ForEach(MagicMouseGestureCategory.allCases) { category in
+                    Text(L10n.string(category.titleKey)).tag(category)
+                }
+            }
+
+            switch gesture {
+            case .tap, .click:
+                let family = if case .click = gesture { "click" } else { "tap" }
+                magicMouseFingerPicker
+                labeledSegmentedPicker(
+                    title: L10n.string("editor.direct.tapCount"),
+                    selection: magicMouseTapCount
+                ) {
+                    ForEach(TapCount.allCases) { count in
+                        Text(L10n.string(
+                            "trackpad.\(family).\(count.rawValue)"
+                        ))
+                        .tag(count)
+                    }
+                }
+                if case .click = gesture {
+                    magicMouseHint("editor.magicMouse.clickHint")
+                }
+            case .swipe:
+                magicMouseFingerPicker
+                labeledSegmentedPicker(
+                    title: L10n.string("editor.direct.direction"),
+                    selection: magicMouseSwipeDirection
+                ) {
+                    ForEach(CardinalDirection.allCases) { direction in
+                        Text(L10n.string("trackpad.swipe.\(direction.rawValue)"))
+                            .tag(direction)
+                    }
+                }
+            case .pinch:
+                labeledSegmentedPicker(
+                    title: L10n.string("editor.direct.direction"),
+                    selection: magicMousePinchDirection
+                ) {
+                    ForEach(PinchDirection.allCases) { direction in
+                        Text(L10n.string("trackpad.pinch.\(direction.rawValue)"))
+                            .tag(direction)
+                    }
+                }
+            case .tipTap:
+                labeledSegmentedPicker(
+                    title: L10n.string("editor.magicMouse.side"),
+                    selection: magicMouseTipTapSide
+                ) {
+                    ForEach(TipTapSide.allCases) { side in
+                        Text(L10n.string("magicMouse.tipTap.\(side.rawValue)"))
+                            .tag(side)
+                    }
+                }
+                magicMouseHint("editor.magicMouse.tipTapHint")
+            }
+
+            if let key = gesture.systemConflictHintKey {
+                Label(
+                    L10n.string(key),
+                    systemImage: "exclamationmark.circle"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+
+        Label(
+            L10n.string("trackpad.experimentalWarning"),
+            systemImage: "exclamationmark.triangle.fill"
+        )
+        .font(.caption)
+        .foregroundStyle(.orange)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func magicMouseHint(_ key: String) -> some View {
+        Text(L10n.string(key))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, directLabelColumnWidth + 12)
+    }
+
+    private var magicMouseFingerPicker: some View {
+        labeledSegmentedPicker(
+            title: L10n.string("editor.direct.fingers"),
+            selection: magicMouseFingers
+        ) {
+            ForEach(MagicMouseFingerCount.allCases) { count in
+                Text("\(count.rawValue)").tag(count)
+            }
+        }
+    }
+
+    private var magicMouseCategory: Binding<MagicMouseGestureCategory> {
+        Binding(
+            get: {
+                guard case .magicMouse(let gesture) = input else {
+                    return .swipe
+                }
+                switch gesture {
+                case .tap: return .tap
+                case .click: return .click
+                case .swipe: return .swipe
+                case .pinch: return .pinch
+                case .tipTap: return .tipTap
+                }
+            },
+            set: { category in
+                let fingers = magicMouseFingers.wrappedValue
+                switch category {
+                case .tap: input = .magicMouse(.tap(fingers, .single))
+                case .click: input = .magicMouse(.click(fingers, .single))
+                case .swipe: input = .magicMouse(.swipe(fingers, .up))
+                case .pinch: input = .magicMouse(.pinch(.outward))
+                case .tipTap: input = .magicMouse(.tipTap(.right))
+                }
+            }
+        )
+    }
+
+    private var magicMouseFingers: Binding<MagicMouseFingerCount> {
+        magicMouseBinding(default: .two) {
+            switch $0 {
+            case .tap(let count, _), .click(let count, _), .swipe(let count, _):
+                return count
+            default: return nil
+            }
+        } set: { gesture, count in
+            switch gesture {
+            case .tap(_, let taps): return .tap(count, taps)
+            case .click(_, let clicks): return .click(count, clicks)
+            case .swipe(_, let direction): return .swipe(count, direction)
+            default: return gesture
+            }
+        }
+    }
+
+    private var magicMouseTapCount: Binding<TapCount> {
+        magicMouseBinding(default: .single) {
+            switch $0 {
+            case .tap(_, let value), .click(_, let value): return value
+            default: return nil
+            }
+        } set: { gesture, value in
+            switch gesture {
+            case .tap(let fingers, _): return .tap(fingers, value)
+            case .click(let fingers, _): return .click(fingers, value)
+            default: return gesture
+            }
+        }
+    }
+
+    private var magicMouseSwipeDirection: Binding<CardinalDirection> {
+        magicMouseBinding(default: .up) {
+            if case .swipe(_, let value) = $0 { return value }
+            return nil
+        } set: { gesture, value in
+            guard case .swipe(let fingers, _) = gesture else { return gesture }
+            return .swipe(fingers, value)
+        }
+    }
+
+    private var magicMousePinchDirection: Binding<PinchDirection> {
+        magicMouseBinding(default: .outward) {
+            if case .pinch(let value) = $0 { return value }
+            return nil
+        } set: { gesture, value in
+            guard case .pinch = gesture else { return gesture }
+            return .pinch(value)
+        }
+    }
+
+    private var magicMouseTipTapSide: Binding<TipTapSide> {
+        magicMouseBinding(default: .right) {
+            if case .tipTap(let value) = $0 { return value }
+            return nil
+        } set: { gesture, value in
+            guard case .tipTap = gesture else { return gesture }
+            return .tipTap(value)
+        }
+    }
+
+    private func magicMouseBinding<Value>(
+        default defaultValue: Value,
+        get: @escaping (MagicMouseGesture) -> Value?,
+        set: @escaping (MagicMouseGesture, Value) -> MagicMouseGesture
+    ) -> Binding<Value> {
+        Binding(
+            get: {
+                guard case .magicMouse(let gesture) = input else {
+                    return defaultValue
+                }
+                return get(gesture) ?? defaultValue
+            },
+            set: { value in
+                guard case .magicMouse(let gesture) = input else { return }
+                input = .magicMouse(set(gesture, value))
+            }
+        )
+    }
+
     private var standardFingerPicker: some View {
         labeledSegmentedPicker(
             title: L10n.string("editor.direct.fingers"),
@@ -323,8 +557,10 @@ struct GestureInputEditorView: View {
                 case .drawn(let drawn):
                     if case .mouse = drawn.activation { return .mouseDraw }
                     return .modifierDraw
-                case .trackpad, .magicMouse:
+                case .trackpad:
                     return .directTrackpad
+                case .magicMouse:
+                    return .magicMouse
                 case .mouseButton:
                     return .mouseButton
                 case .mouseCombination:
@@ -348,6 +584,8 @@ struct GestureInputEditorView: View {
                     input = .mouseButton(MouseButtonGesture(button: .sideBack))
                 case .directTrackpad:
                     input = .trackpad(.swipe(.three, .up))
+                case .magicMouse:
+                    input = .magicMouse(.swipe(.two, .up))
                 }
             }
         )

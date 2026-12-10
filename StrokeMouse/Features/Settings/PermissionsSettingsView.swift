@@ -184,7 +184,7 @@ struct PermissionsSettingsView: View {
                forKey: PreferenceKey.acceptedExperimentalTrackpadRisk
            ),
            appState.configStore.gestures.contains(where: {
-               guard $0.isEnabled, case .trackpad = $0.input else {
+               guard $0.isEnabled, $0.input.isTouchSurfaceGesture else {
                    return false
                }
                return true

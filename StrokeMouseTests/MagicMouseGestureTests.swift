@@ -689,3 +689,118 @@ final class MagicMouseAdmissionTests: XCTestCase {
         }
     }
 }
+
+// MARK: - Settings catalog and localization
+
+final class MagicMouseCatalogTests: XCTestCase {
+    override func tearDown() {
+        L10n.apply(.system)
+        super.tearDown()
+    }
+
+    private func summary(_ gesture: MagicMouseGesture, _ language: LanguageOverride) -> String {
+        L10n.apply(language)
+        return GestureInput.magicMouse(gesture).displaySummary
+    }
+
+    func testEnglishSummariesCoverEveryGestureFamily() {
+        XCTAssertEqual(summary(.tap(.three, .single), .english), "3 fingers · Tap")
+        XCTAssertEqual(summary(.tap(.two, .double), .english), "2 fingers · Double Tap")
+        XCTAssertEqual(summary(.click(.three, .single), .english), "3 fingers · Click")
+        XCTAssertEqual(summary(.click(.four, .double), .english), "4 fingers · Double Click")
+        XCTAssertEqual(summary(.swipe(.two, .down), .english), "2 fingers · Swipe Down")
+        XCTAssertEqual(summary(.pinch(.inward), .english), "2 fingers · Pinch In")
+        XCTAssertEqual(summary(.pinch(.outward), .english), "2 fingers · Spread")
+        XCTAssertEqual(summary(.tipTap(.left), .english), "Left TipTap")
+        XCTAssertEqual(summary(.tipTap(.right), .english), "Right TipTap")
+    }
+
+    func testSimplifiedChineseSummariesUseTapAndClickTerms() {
+        XCTAssertEqual(summary(.tap(.three, .single), .simplifiedChinese), "3 指 · 轻点")
+        XCTAssertEqual(summary(.tap(.two, .double), .simplifiedChinese), "2 指 · 轻点两下")
+        XCTAssertEqual(summary(.click(.three, .single), .simplifiedChinese), "3 指 · 点按")
+        XCTAssertEqual(summary(.click(.two, .double), .simplifiedChinese), "2 指 · 点按两下")
+        XCTAssertEqual(summary(.swipe(.two, .down), .simplifiedChinese), "2 指 · 下滑")
+        XCTAssertEqual(summary(.pinch(.inward), .simplifiedChinese), "2 指 · 捏合")
+        XCTAssertEqual(summary(.pinch(.outward), .simplifiedChinese), "2 指 · 张开")
+        XCTAssertEqual(summary(.tipTap(.left), .simplifiedChinese), "左侧 TipTap")
+        XCTAssertEqual(summary(.tipTap(.right), .simplifiedChinese), "右侧 TipTap")
+    }
+
+    func testCategoryAndImages() {
+        for gesture in MagicMouseGesture.allSamples {
+            let input = GestureInput.magicMouse(gesture)
+            XCTAssertEqual(input.category, .magicMouse)
+            XCTAssertFalse(input.systemImage.isEmpty)
+            XCTAssertTrue(input.isTouchSurfaceGesture)
+        }
+        XCTAssertEqual(GestureInput.trackpad(.tap(.three, .single)).category, .trackpad)
+        XCTAssertTrue(GestureInputCategory.allCases.contains(.magicMouse))
+        XCTAssertFalse(GestureInput.mouseButton(MouseButtonGesture(button: .middle)).isTouchSurfaceGesture)
+    }
+
+    func testSystemConflictHintsOnlyForSwipeSidewaysAndDoubleTap() {
+        XCTAssertEqual(
+            MagicMouseGesture.swipe(.two, .left).systemConflictHintKey,
+            "editor.magicMouse.conflict.swipe"
+        )
+        XCTAssertEqual(
+            MagicMouseGesture.swipe(.two, .right).systemConflictHintKey,
+            "editor.magicMouse.conflict.swipe"
+        )
+        XCTAssertEqual(
+            MagicMouseGesture.tap(.two, .double).systemConflictHintKey,
+            "editor.magicMouse.conflict.doubleTap"
+        )
+        for gesture in MagicMouseGesture.allSamples {
+            let conflicts = [
+                MagicMouseGesture.swipe(.two, .left), .swipe(.two, .right), .tap(.two, .double),
+            ]
+            if !conflicts.contains(gesture) {
+                XCTAssertNil(gesture.systemConflictHintKey, "\(gesture)")
+            }
+        }
+    }
+
+    func testNewStringsExistInEveryLanguage() {
+        let keys = [
+            "inputKind.magicMouseGesture", "gestures.inputFilter.magicMouse",
+            "editor.input.magicMouse", "gestures.add.magicMouse",
+            "magicMouse.tipTap.left", "magicMouse.tipTap.right",
+            "editor.magicMouse.category.tipTap", "editor.magicMouse.side",
+            "editor.magicMouse.tipTapHint", "editor.magicMouse.clickHint",
+            "editor.magicMouse.conflict.swipe", "editor.magicMouse.conflict.doubleTap",
+        ]
+        for language in LanguageOverride.allCases where language != .system {
+            L10n.apply(language)
+            for key in keys {
+                let value = L10n.string(key)
+                XCTAssertNotEqual(value, key, "\(language) lacks \(key)")
+                XCTAssertFalse(value.isEmpty)
+            }
+        }
+        L10n.apply(.simplifiedChinese)
+        XCTAssertEqual(L10n.string("inputKind.magicMouseGesture"), "Magic Mouse 手势")
+        L10n.apply(.traditionalChinese)
+        XCTAssertEqual(L10n.string("inputKind.magicMouseGesture"), "Magic Mouse 手勢")
+        L10n.apply(.english)
+        XCTAssertEqual(L10n.string("inputKind.magicMouseGesture"), "Magic Mouse Gestures")
+    }
+}
+
+private extension MagicMouseGesture {
+    static var allSamples: [MagicMouseGesture] {
+        var all: [MagicMouseGesture] = []
+        for fingers in MagicMouseFingerCount.allCases {
+            for count in TapCount.allCases {
+                all.append(.tap(fingers, count))
+                all.append(.click(fingers, count))
+            }
+            for direction in CardinalDirection.allCases {
+                all.append(.swipe(fingers, direction))
+            }
+        }
+        all += [.pinch(.inward), .pinch(.outward), .tipTap(.left), .tipTap(.right)]
+        return all
+    }
+}

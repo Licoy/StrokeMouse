@@ -40,6 +40,7 @@ Outil de personnalisation des gestes souris et trackpad pour macOS. Dessinez une
 - **Dessin trackpad** : maintenez exactement une touche parmi Fn / Control / Option / Shift / Command (Fn par défaut) et déplacez le pointeur ; une autre touche prise en charge annule cette reconnaissance
 - **Gestes tactiles expérimentaux** : le trackpad intégré prend en charge 40 classes — tapotements, double tapotements, clics et double clics à trois à cinq doigts, balayages dans quatre directions, ainsi que pincements / écartements et rotations horaire / antihoraire à deux à cinq doigts
 - **Interrupteur général des gestes tactiles** : désactivez le canal tactile sans supprimer les gestes configurés ; une panne du backend privé ne dégrade que le canal tactile, le dessin souris et trackpad reste disponible
+- **Gestes Magic Mouse** : 28 gestes sur la surface de la Magic Mouse, tous à partir de deux doigts — tapotements, double tapotements, clics, double clics et balayages dans quatre directions à deux à quatre doigts, pincements / écartements à deux doigts, ainsi que TipTap à gauche / à droite ; les doigts simplement posés ne sont pas comptés, et l’interrupteur général des gestes tactiles s’applique aussi
 - **Défilement amélioré** : inversez séparément la molette et le trackpad / Magic Mouse sur chaque axe, et lissez éventuellement la molette crantée (doux / standard / réactif, ou vitesse, durée et accélération personnalisées). Les exclusions suivent l’app au premier plan. Ces réglages restent sur ce Mac et ne font pas partie de la synchro de sauvegarde. Un autre outil de défilement peut traiter les événements deux fois ; les apps qui ne lisent que des pas entiers (certains jeux, VM, bureaux distants) doivent être exclues
 - **Cible propre à chaque geste** : choisissez l’app au premier plan ou l’app sous le pointeur au moment de l’appui sur le déclencheur ; s’il existe une fenêtre normale, elle est aussi figée, et les contrôles de portée ainsi que les actions liées à la cible réutilisent toujours cette cible
 - **Reconnaissance de trajectoire libre** : enregistrez 1 à 5 échantillons par geste (3 recommandés), le meilleur score étant retenu ; alignement élastique le long de l’arc qui compare d’abord la direction du tracé puis sa position, afin de tolérer courbes, tremblements et petits crochets aux extrémités tout en refusant les tracés inversés, en miroir, tronqués ou nettement prolongés ; seuil de correspondance global réglable dans Général, HUD de trajectoire en direct tant que le déclencheur est maintenu, avec le geste qui serait exécuté au relâchement
@@ -105,7 +106,13 @@ Les 40 classes de gestes tactiles prises en charge :
 | Rotation | deux / trois / quatre / cinq | antihoraire, horaire | 8 |
 | **Total** |  |  | **40** |
 
-La première version ne prend pas en charge les tapotements / balayages à deux doigts, les combinaisons de modificateur, l’identité d’un doigt précis, les actions répétées en continu ni les seuils de reconnaissance réglables par l’utilisateur.
+Sur le trackpad, la première version ne prend pas en charge les tapotements / balayages à deux doigts, les combinaisons de modificateur, l’identité d’un doigt précis, les actions répétées en continu ni les seuils de reconnaissance réglables par l’utilisateur.
+
+### Gestes Magic Mouse
+
+28 gestes de surface Magic Mouse sont pris en charge, tous à partir de deux doigts : tapotements / double tapotements à deux à quatre doigts (6), clics / double clics (6), balayages dans quatre directions (12), pincements / écartements à deux doigts (2) et TipTap à gauche / à droite (2 : un doigt reste posé pendant qu’un autre touche une fois à côté). Ils ont été validés sur la Magic Mouse 2. Les doigts posés ne sont pas comptés, un clic ne compte que les doigts présents sur la surface au moment de l’appui, et une séquence Magic Mouse n’occupe jamais l’arbitre de gestes : le dessin au bouton droit, les mappages de boutons et les combinaisons de souris continuent donc de fonctionner.
+
+StrokeMouse n’intercepte pas non plus les gestes système : en cas de conflit avec un geste attribué, désactivez dans Réglages Système › Souris « Balayer entre les pages » / « Balayer entre les apps en plein écran » (balayage gauche / droite à deux doigts) et « Mission Control » (double toucher à deux doigts). Après le réveil d’une souris Bluetooth, l’appareil est reconnu de nouveau automatiquement.
 
 ## Compilation et exécution
 

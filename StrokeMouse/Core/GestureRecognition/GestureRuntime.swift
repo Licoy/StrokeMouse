@@ -213,6 +213,10 @@ final class GestureRuntime {
     private(set) var lastTrackpadMetrics: TrackpadGestureMetrics? {
         didSet { noteDiagnosticChange() }
     }
+    /// Vertical scale of the latest touch frame: the sensor aspect for Magic
+    /// Mouse (whose y is in width units), 1 for a trackpad.
+    @ObservationIgnored
+    private(set) var currentTouchSurfaceAspect: CGFloat = 1
     @ObservationIgnored
     private(set) var lastTrackpadOutcome: GestureRuntimeOutcome? {
         didSet { noteDiagnosticChange() }
@@ -2252,6 +2256,9 @@ final class GestureRuntime {
         targetSnapshot: GestureTargetSnapshot?,
         pressed: Bool
     ) {
+        currentTouchSurfaceAspect = frame.device == .magicMouse
+            ? max(frame.surfaceAspect, 1)
+            : 1
         currentTouches = frame.contacts
         let activeContacts = frame.contacts.filter(\.phase.isActive)
         if ignoresDirectTouchesUntilEmpty {
