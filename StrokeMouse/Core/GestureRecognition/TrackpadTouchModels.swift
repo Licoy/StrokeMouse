@@ -24,9 +24,34 @@ struct TrackpadTouchContact: Equatable, Sendable {
     let position: CGPoint
 }
 
+enum MultitouchDeviceKind: Equatable, Sendable {
+    case trackpad
+    case magicMouse
+}
+
 struct TrackpadTouchFrame: Equatable, Sendable {
     let timestamp: TimeInterval
     let contacts: [TrackpadTouchContact]
+    let device: MultitouchDeviceKind
+    /// Sensor surface height divided by width.
+    let surfaceAspect: CGFloat
+    /// Contacts that are parked and take no part in the current gesture;
+    /// only populated for Magic Mouse.
+    let restingContacts: [TrackpadTouchContact]
+
+    init(
+        timestamp: TimeInterval,
+        contacts: [TrackpadTouchContact],
+        device: MultitouchDeviceKind = .trackpad,
+        surfaceAspect: CGFloat = 1,
+        restingContacts: [TrackpadTouchContact] = []
+    ) {
+        self.timestamp = timestamp
+        self.contacts = contacts
+        self.device = device
+        self.surfaceAspect = surfaceAspect
+        self.restingContacts = restingContacts
+    }
 }
 
 enum TrackpadSwipeDirection: Equatable, Sendable {

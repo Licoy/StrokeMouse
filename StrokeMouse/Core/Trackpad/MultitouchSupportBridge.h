@@ -43,10 +43,20 @@ typedef struct {
     double y;
 } SMTrackpadContact;
 
+typedef int32_t SMTrackpadDeviceKind;
+enum {
+    SMTrackpadDeviceKindTrackpad = 0,
+    SMTrackpadDeviceKindMagicMouse = 1,
+};
+
 typedef struct SMTrackpadBridge SMTrackpadBridge;
 
+/// `deviceKind` and `surfaceAspect` (sensor height / width) describe the
+/// device that produced the frame.
 typedef void (*SMTrackpadFrameCallback)(
     void *context,
+    SMTrackpadDeviceKind deviceKind,
+    double surfaceAspect,
     double timestamp,
     const SMTrackpadContact *contacts,
     size_t contactCount
@@ -57,14 +67,26 @@ typedef void (*SMTrackpadFailureCallback)(
     SMTrackpadBridgeErrorCode code
 );
 
+/// Magic Mouse is a non-built-in device whose family is 112/113 or whose
+/// sensor is taller than wide; everything else is a trackpad.
+SMTrackpadDeviceKind SMTrackpadClassifyDevice(
+    bool isBuiltIn,
+    int32_t familyID,
+    int32_t width,
+    int32_t height
+);
+
 /// Verifies that the framework can be opened and every required symbol resolves.
+/// MTDeviceCreateList, MTDeviceGetFamilyID and MTDeviceIsBuiltIn are optional.
 /// The framework is deliberately left loaded for the process lifetime.
 bool SMTrackpadBridgeProbe(
     const char *frameworkPath,
     SMTrackpadBridgeError *error
 );
 
-/// Creates the default device and validates its sensor dimensions.
+/// Enumerates every multitouch device (falls back to the default device when
+/// the list symbol is missing) and keeps those with valid sensor dimensions.
+/// Reports DeviceUnavailable when none is usable.
 SMTrackpadBridge *SMTrackpadBridgeCreate(
     const char *frameworkPath,
     SMTrackpadBridgeError *error
@@ -82,6 +104,8 @@ bool SMTrackpadBridgeStart(
 /// Stops delivery, unregisters the callback, and waits for callbacks in flight.
 void SMTrackpadBridgeStop(SMTrackpadBridge *bridge);
 bool SMTrackpadBridgeIsRunning(SMTrackpadBridge *bridge);
+/// Number of usable devices the bridge will start.
+size_t SMTrackpadBridgeDeviceCount(SMTrackpadBridge *bridge);
 
 /// Stops and releases the device. The dlopen handle remains loaded intentionally.
 void SMTrackpadBridgeDestroy(SMTrackpadBridge *bridge);

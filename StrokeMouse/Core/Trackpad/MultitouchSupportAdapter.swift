@@ -20,7 +20,7 @@ extension MultitouchSupportAdapterError: CustomStringConvertible {
         case let .missingSymbol(symbol):
             return "Missing MultitouchSupport symbol: \(symbol)"
         case .deviceUnavailable:
-            return "Default multitouch device unavailable"
+            return "Multitouch device unavailable"
         case .invalidDimensions:
             return "Multitouch device returned invalid dimensions"
         case .startFailed:
@@ -242,13 +242,31 @@ final class CMultitouchSupportFrameSource: MultitouchSupportFrameSource,
     @unchecked Sendable
 {
     private let frameworkPath: String?
+    private let makeMonitor:
+        (@escaping @Sendable () -> Void) -> MultitouchDeviceMonitoring
     private let lifecycleLock = NSLock()
+    private var running = false
     private var bridge: OpaquePointer?
     private var retainedCallbackBox:
         Unmanaged<MultitouchSupportCallbackBox>?
+    private var monitor: MultitouchDeviceMonitoring?
 
-    init(frameworkPath: String? = nil) {
+    init(
+        frameworkPath: String? = nil,
+        makeMonitor: @escaping (
+            @escaping @Sendable () -> Void
+        ) -> MultitouchDeviceMonitoring = {
+            MultitouchDeviceMonitor(onChange: $0)
+        }
+    ) {
         self.frameworkPath = frameworkPath
+        self.makeMonitor = makeMonitor
+    }
+
+    var hasBridge: Bool {
+        lifecycleLock.lock()
+        defer { lifecycleLock.unlock() }
+        return bridge != nil
     }
 
     func start(
@@ -259,47 +277,83 @@ final class CMultitouchSupportFrameSource: MultitouchSupportFrameSource,
     ) throws {
         lifecycleLock.lock()
         defer { lifecycleLock.unlock() }
-        guard bridge == nil else { return }
-
-        var bridgeError = SMTrackpadBridgeError()
-        guard let newBridge = withFrameworkPath(frameworkPath, {
-            SMTrackpadBridgeCreate($0, &bridgeError)
-        }) else {
-            throw MultitouchSupportAdapterError(bridgeError: bridgeError)
-        }
+        guard !running else { return }
 
         let callbackBox = MultitouchSupportCallbackBox(
             onFrame: onFrame,
             onFailure: onFailure
         )
         let retainedBox = Unmanaged.passRetained(callbackBox)
-        let started = SMTrackpadBridgeStart(
-            newBridge,
-            multitouchFrameCallback,
-            multitouchFailureCallback,
-            retainedBox.toOpaque(),
-            &bridgeError
-        )
-        guard started else {
-            SMTrackpadBridgeDestroy(newBridge)
+        do {
+            bridge = try createStartedBridge(callbackBox: retainedBox)
+        } catch {
             retainedBox.release()
-            throw MultitouchSupportAdapterError(bridgeError: bridgeError)
+            throw error
         }
-
-        bridge = newBridge
         retainedCallbackBox = retainedBox
+        running = true
+
+        // Rebuilds are driven only by device add/remove notifications, never
+        // by a failure-triggered timer, so this is not a silent retry.
+        let monitor = makeMonitor { [weak self] in
+            self?.deviceSetDidChange()
+        }
+        self.monitor = monitor
+        monitor.start()
     }
 
     func stop() {
         lifecycleLock.lock()
         defer { lifecycleLock.unlock() }
-        guard let bridge else { return }
+        guard running else { return }
+        running = false
 
+        monitor?.stop()
+        monitor = nil
+        destroyBridge()
+        retainedCallbackBox?.release()
+        retainedCallbackBox = nil
+    }
+
+    /// Re-enumerates devices after the device set changed. A failed rebuild
+    /// is not reported: the source stays running without a bridge until the
+    /// next change notification.
+    private func deviceSetDidChange() {
+        lifecycleLock.lock()
+        defer { lifecycleLock.unlock() }
+        guard running, let retainedBox = retainedCallbackBox else { return }
+        destroyBridge()
+        bridge = try? createStartedBridge(callbackBox: retainedBox)
+    }
+
+    private func createStartedBridge(
+        callbackBox: Unmanaged<MultitouchSupportCallbackBox>
+    ) throws -> OpaquePointer {
+        var bridgeError = SMTrackpadBridgeError()
+        guard let newBridge = withFrameworkPath(frameworkPath, {
+            SMTrackpadBridgeCreate($0, &bridgeError)
+        }) else {
+            throw MultitouchSupportAdapterError(bridgeError: bridgeError)
+        }
+        let started = SMTrackpadBridgeStart(
+            newBridge,
+            multitouchFrameCallback,
+            multitouchFailureCallback,
+            callbackBox.toOpaque(),
+            &bridgeError
+        )
+        guard started else {
+            SMTrackpadBridgeDestroy(newBridge)
+            throw MultitouchSupportAdapterError(bridgeError: bridgeError)
+        }
+        return newBridge
+    }
+
+    private func destroyBridge() {
+        guard let bridge else { return }
         SMTrackpadBridgeStop(bridge)
         SMTrackpadBridgeDestroy(bridge)
         self.bridge = nil
-        retainedCallbackBox?.release()
-        retainedCallbackBox = nil
     }
 
     deinit {
@@ -323,6 +377,8 @@ private final class MultitouchSupportCallbackBox: @unchecked Sendable {
     }
 
     func receive(
+        deviceKind: SMTrackpadDeviceKind,
+        surfaceAspect: Double,
         timestamp: TimeInterval,
         contacts: UnsafePointer<SMTrackpadContact>?,
         count: Int
@@ -348,7 +404,11 @@ private final class MultitouchSupportCallbackBox: @unchecked Sendable {
         }
         onFrame(TrackpadTouchFrame(
             timestamp: timestamp,
-            contacts: copiedContacts
+            contacts: copiedContacts,
+            device: Int(deviceKind) == SMTrackpadDeviceKindMagicMouse
+                ? .magicMouse
+                : .trackpad,
+            surfaceAspect: CGFloat(surfaceAspect)
         ))
     }
 
@@ -359,6 +419,8 @@ private final class MultitouchSupportCallbackBox: @unchecked Sendable {
 
 private let multitouchFrameCallback: SMTrackpadFrameCallback = {
     context,
+    deviceKind,
+    surfaceAspect,
     timestamp,
     contacts,
     count in
@@ -367,6 +429,8 @@ private let multitouchFrameCallback: SMTrackpadFrameCallback = {
         .fromOpaque(context)
         .takeUnretainedValue()
         .receive(
+            deviceKind: deviceKind,
+            surfaceAspect: surfaceAspect,
             timestamp: timestamp,
             contacts: contacts,
             count: count

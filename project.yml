@@ -81,6 +81,7 @@ targets:
         product: Sparkle
       - package: PermissionFlow
         product: PermissionFlow
+      - sdk: IOKit.framework
     scheme:
       testTargets:
         - StrokeMouseTests

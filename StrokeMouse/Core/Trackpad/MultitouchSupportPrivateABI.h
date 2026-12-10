@@ -46,6 +46,13 @@ typedef void (*SMPrivateMTFrameCallback)(
 );
 
 typedef SMPrivateMTDeviceRef (*SMPrivateMTDeviceCreateDefault)(void);
+/// Returns a CFArrayRef of devices owned by the array.
+typedef const void *(*SMPrivateMTDeviceCreateList)(void);
+typedef int32_t (*SMPrivateMTDeviceGetFamilyID)(
+    SMPrivateMTDeviceRef device,
+    int32_t *family
+);
+typedef bool (*SMPrivateMTDeviceIsBuiltIn)(SMPrivateMTDeviceRef device);
 typedef void (*SMPrivateMTDeviceRelease)(SMPrivateMTDeviceRef device);
 typedef void (*SMPrivateMTRegisterCallback)(
     SMPrivateMTDeviceRef device,
