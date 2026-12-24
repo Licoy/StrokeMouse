@@ -230,11 +230,11 @@ final class L10nTests: XCTestCase {
     func testLanguageAllowlistIncludesSystemAndAllShippedLocales() {
         XCTAssertEqual(
             LanguageOverride.allCases.map(\.rawValue),
-            ["system", "en", "zh-Hans", "zh-Hant", "ko", "ja", "ru", "fr"]
+            ["system", "en", "zh-Hans", "zh-Hant", "ko", "ja", "ru", "fr", "uk"]
         )
         XCTAssertEqual(
             LanguageOverride.explicitCatalogLocales.map(\.rawValue),
-            ["en", "zh-Hans", "zh-Hant", "ko", "ja", "ru", "fr"]
+            ["en", "zh-Hans", "zh-Hant", "ko", "ja", "ru", "fr", "uk"]
         )
     }
 
@@ -259,6 +259,8 @@ final class L10nTests: XCTestCase {
             (["ru-RU"], "ru"),
             (["fr"], "fr"),
             (["fr-FR"], "fr"),
+            (["uk"], "uk"),
+            (["uk-UA"], "uk"),
             (["en"], "en"),
             (["en-US"], "en"),
             (["de-DE"], "en"),
@@ -331,6 +333,7 @@ final class L10nTests: XCTestCase {
             .japanese: "日本語",
             .russian: "Русский",
             .french: "Français",
+            .ukrainian: "Українська",
         ]
         XCTAssertEqual(
             Set(expectedNative.keys),

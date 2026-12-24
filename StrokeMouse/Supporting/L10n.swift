@@ -43,6 +43,8 @@ enum L10n {
             return ["ru", "ru-RU"]
         case "fr":
             return ["fr", "fr-FR"]
+        case "uk":
+            return ["uk", "uk-UA"]
         default:
             return [catalogLocale]
         }

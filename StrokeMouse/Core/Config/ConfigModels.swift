@@ -1374,6 +1374,7 @@ enum LanguageOverride: String, CaseIterable, Identifiable, Sendable {
     case japanese = "ja"
     case russian = "ru"
     case french = "fr"
+    case ukrainian = "uk"
 
     var id: String { rawValue }
 
@@ -1399,6 +1400,8 @@ enum LanguageOverride: String, CaseIterable, Identifiable, Sendable {
             return "Русский"
         case .french:
             return "Français"
+        case .ukrainian:
+            return "Українська"
         }
     }
 
@@ -1450,6 +1453,8 @@ enum LanguageOverride: String, CaseIterable, Identifiable, Sendable {
             return russian.rawValue
         case "fr":
             return french.rawValue
+        case "uk":
+            return ukrainian.rawValue
         case "zh":
             return matchChinese(normalized: normalized, parts: parts)
         default:
