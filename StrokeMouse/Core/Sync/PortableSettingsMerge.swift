@@ -25,6 +25,12 @@ extension PortableSettingsV1 {
         if let ambiguityResolution {
             values["ambiguityResolution"] = .string(ambiguityResolution)
         }
+        if let returnPointer {
+            values["returnPointer"] = .bool(returnPointer)
+        }
+        if let pointerReturnTiming {
+            values["pointerReturnTiming"] = .string(pointerReturnTiming.rawValue)
+        }
         if let showLiveMatchHint {
             values["showLiveMatchHint"] = .bool(showLiveMatchHint)
         }
@@ -42,6 +48,15 @@ extension PortableSettingsV1 {
                 throw ConfigurationSyncError.invalidStoredConfiguration
             }
             result.ambiguityResolution = rawValue
+        }
+        if values["returnPointer"] != nil {
+            result.returnPointer = try values.bool("returnPointer")
+        }
+        if values["pointerReturnTiming"] != nil {
+            guard let timing = PointerReturnTiming(rawValue: try values.string("pointerReturnTiming")) else {
+                throw ConfigurationSyncError.invalidStoredConfiguration
+            }
+            result.pointerReturnTiming = timing
         }
         result.appearance = try values.string("appearance")
         result.menuBarIconStyle = try values.string("menuBarIconStyle")

@@ -102,6 +102,8 @@ enum PreferenceKey {
     static let minStrokeDistance = "minStrokeDistance"
     static let matchThreshold = "matchThreshold"
     static let ambiguityResolution = "ambiguityResolution"
+    static let returnPointer = "returnPointer"
+    static let pointerReturnTiming = "pointerReturnTiming"
     static let appearance = "appearanceMode"
     static let menuBarIconStyle = "menuBarIconStyle"
     static let language = "languageOverride"

@@ -28,7 +28,7 @@ final class PortableSettingsTests: XCTestCase {
             Set(keys),
             Set([
                 "minStrokeDistance", "matchThreshold", "ambiguityResolution",
-                "appearance",
+                "returnPointer", "pointerReturnTiming", "appearance",
                 "menuBarIconStyle", "language", "pinnedGestureAppBundleIds",
                 "showGestureHUD", "includeGestureHUDInCaptures",
                 "directTrackpadEnabled", "hudLineColor", "hudLineWidth",
@@ -63,6 +63,8 @@ final class PortableSettingsTests: XCTestCase {
             destination.string(forKey: PreferenceKey.ambiguityResolution),
             GestureAmbiguityResolution.chooseBest.rawValue
         )
+        XCTAssertTrue(destination.bool(forKey: PreferenceKey.returnPointer))
+        XCTAssertEqual(PointerReturnTiming.load(from: destination), .afterAction)
         XCTAssertTrue(destination.bool(forKey: PreferenceKey.gesturesEnabled))
         XCTAssertFalse(destination.bool(
             forKey: PreferenceKey.automaticallyChecksForUpdates
@@ -215,6 +217,51 @@ final class PortableSettingsTests: XCTestCase {
         )
     }
 
+    func testPointerReturnDefaultsAndLegacyRestore() throws {
+        let defaults = makeDefaults()
+        defer { clear(defaults) }
+        let original = PortableSettingsV1.capture(from: defaults)
+        XCTAssertEqual(original.returnPointer, false)
+        XCTAssertEqual(original.pointerReturnTiming, .beforeAction)
+
+        var legacy = original
+        legacy.returnPointer = nil
+        legacy.pointerReturnTiming = nil
+        let data = try JSONEncoder().encode(legacy)
+        let decoded = try JSONDecoder().decode(PortableSettingsV1.self, from: data)
+        XCTAssertNil(decoded.mergeValues["returnPointer"])
+        XCTAssertNil(decoded.mergeValues["pointerReturnTiming"])
+        seedPortableValues(in: defaults)
+        let local = PortableSettingsV1.capture(from: defaults)
+        let merged = try local.replacingMergeValues(decoded.mergeValues)
+        XCTAssertEqual(merged.returnPointer, true)
+        XCTAssertEqual(merged.pointerReturnTiming, .afterAction)
+        try decoded.apply(to: defaults)
+        XCTAssertFalse(defaults.bool(forKey: PreferenceKey.returnPointer))
+        XCTAssertEqual(PointerReturnTiming.load(from: defaults), .beforeAction)
+    }
+
+    func testPointerReturnMergesAndRejectsUnknownTiming() throws {
+        let defaults = makeDefaults()
+        defer { clear(defaults) }
+        let local = PortableSettingsV1.capture(from: defaults)
+        var values = local.mergeValues
+        values["returnPointer"] = .bool(true)
+        values["pointerReturnTiming"] = .string("afterAction")
+        let merged = try local.replacingMergeValues(values)
+        try merged.apply(to: defaults)
+        XCTAssertEqual(PortableSettingsV1.capture(from: defaults), merged)
+
+        values["pointerReturnTiming"] = .string("unknown")
+        XCTAssertThrowsError(try local.replacingMergeValues(values))
+        let data = try JSONEncoder().encode(merged)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object["pointerReturnTiming"] = "unknown"
+        XCTAssertThrowsError(try JSONDecoder().decode(
+            PortableSettingsV1.self, from: JSONSerialization.data(withJSONObject: object)
+        ))
+    }
+
     func testLegacyColorModeOverwritesAndMergesAsOneChoice() throws {
         let defaults = makeDefaults()
         defer { clear(defaults) }
@@ -349,6 +396,8 @@ final class PortableSettingsTests: XCTestCase {
         defaults.set(9.0, forKey: PreferenceKey.hudStartPointRadius)
         defaults.set(false, forKey: PreferenceKey.showMatchToast)
         defaults.set(false, forKey: PreferenceKey.showMissToast)
+        defaults.set(true, forKey: PreferenceKey.returnPointer)
+        defaults.set(PointerReturnTiming.afterAction.rawValue, forKey: PreferenceKey.pointerReturnTiming)
         HUDColorMode.liveMatch.save(to: defaults)
         defaults.set("#AABBCCDD", forKey: PreferenceKey.hudMismatchLineColor)
         defaults.set(false, forKey: PreferenceKey.showLiveMatchHint)

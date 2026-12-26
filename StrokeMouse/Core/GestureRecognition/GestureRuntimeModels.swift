@@ -93,6 +93,8 @@ struct GestureRuntimeConfiguration: Equatable, Sendable {
     /// Compiled app policies and groups consulted on every session begin.
     var appRules: GestureAppRules = .empty
     var ambiguityResolution: GestureAmbiguityResolution = .reject
+    /// Nil keeps pointer return disabled.
+    var pointerReturnTiming: PointerReturnTiming? = nil
 }
 
 enum GestureRuntimeConfigurationError: Error, Equatable, Sendable {

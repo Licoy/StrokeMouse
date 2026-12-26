@@ -8,6 +8,8 @@ struct PortableSettingsV1: Codable, Equatable, Sendable {
     var matchThreshold: Double
     /// Optional so backups written before this setting existed still decode.
     var ambiguityResolution: String?
+    var returnPointer: Bool?
+    var pointerReturnTiming: PointerReturnTiming?
     var appearance: String
     var menuBarIconStyle: String
     var language: String
@@ -47,6 +49,8 @@ struct PortableSettingsV1: Codable, Equatable, Sendable {
             ambiguityResolution: defaults.string(
                 forKey: PreferenceKey.ambiguityResolution
             ) ?? GestureAmbiguityResolution.reject.rawValue,
+            returnPointer: defaults.bool(forKey: PreferenceKey.returnPointer),
+            pointerReturnTiming: PointerReturnTiming.load(from: defaults),
             appearance: defaults.string(forKey: PreferenceKey.appearance)
                 ?? AppearanceMode.system.rawValue,
             menuBarIconStyle: defaults.string(
@@ -177,6 +181,8 @@ struct PortableSettingsV1: Codable, Equatable, Sendable {
                 ?? GestureAmbiguityResolution.reject.rawValue,
             forKey: PreferenceKey.ambiguityResolution
         )
+        defaults.set(returnPointer ?? false, forKey: PreferenceKey.returnPointer)
+        defaults.set((pointerReturnTiming ?? .beforeAction).rawValue, forKey: PreferenceKey.pointerReturnTiming)
         defaults.set(appearance, forKey: PreferenceKey.appearance)
         defaults.set(menuBarIconStyle, forKey: PreferenceKey.menuBarIconStyle)
         defaults.set(language, forKey: PreferenceKey.language)

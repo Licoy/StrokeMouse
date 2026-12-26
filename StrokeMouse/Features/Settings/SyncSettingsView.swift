@@ -970,6 +970,8 @@ struct SyncSettingsView: View {
             "minStrokeDistance": "general.minDistance",
             "matchThreshold": "general.matchThreshold",
             "ambiguityResolution": "general.ambiguityResolution",
+            "returnPointer": "general.returnPointer",
+            "pointerReturnTiming": "general.pointerReturnTiming",
             "appearance": "general.appearanceMode",
             "menuBarIconStyle": "general.menuBarIconStyle",
             "language": "general.language",
@@ -1003,6 +1005,9 @@ struct SyncSettingsView: View {
                     .locale(appState.resolvedLocale)
             )
         case .string(let value):
+            if key == "pointerReturnTiming", let timing = PointerReturnTiming(rawValue: value) {
+                return L10n.string("general.pointerReturnTiming.\(timing.rawValue)")
+            }
             if key == "hudColorMode", let mode = HUDColorMode(rawValue: value) {
                 return L10n.string("general.hudColorMode.\(mode.rawValue)")
             }

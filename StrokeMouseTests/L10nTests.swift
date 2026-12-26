@@ -105,6 +105,19 @@ final class L10nTests: XCTestCase {
         XCTAssertEqual(zip(english, chinese).filter { $0 == $1 }.count, 0)
     }
 
+    func testPointerReturnStringsShipInEverySupportedLocale() {
+        let keys = [
+            "general.returnPointer", "general.returnPointerHint", "general.pointerReturnTiming",
+        ] + PointerReturnTiming.allCases.map { "general.pointerReturnTiming.\($0.rawValue)" }
+        for locale in LanguageOverride.explicitCatalogLocales {
+            L10n.apply(locale)
+            for key in keys {
+                XCTAssertFalse(L10n.string(key).isEmpty, "\(locale.rawValue) empty \(key)")
+                XCTAssertNotEqual(L10n.string(key), key, "\(locale.rawValue) unresolved \(key)")
+            }
+        }
+    }
+
     func testAmbiguityResolutionStringsShipInEverySupportedLocale() {
         let keys = [
             "general.ambiguityResolution",

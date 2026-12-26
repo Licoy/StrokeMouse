@@ -10,6 +10,8 @@ struct GeneralSettingsView: View {
     @AppStorage(PreferenceKey.matchThreshold) private var matchThreshold = Constants.freePathMatchThreshold
     @AppStorage(PreferenceKey.ambiguityResolution)
     private var ambiguityResolution = GestureAmbiguityResolution.reject
+    @AppStorage(PreferenceKey.returnPointer) private var returnPointer = false
+    @AppStorage(PreferenceKey.pointerReturnTiming) private var pointerReturnTiming = PointerReturnTiming.beforeAction
     @AppStorage(PreferenceKey.appearance) private var appearanceRaw = AppearanceMode.system.rawValue
     @AppStorage(PreferenceKey.menuBarIconStyle) private var menuBarIconStyle = MenuBarIconStyle.default
     @AppStorage(PreferenceKey.language) private var languageRaw = LanguageOverride.system.rawValue
@@ -120,6 +122,8 @@ struct GeneralSettingsView: View {
                 Text(L10n.string("general.ambiguityResolutionHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                pointerReturnControls
             } header: {
                 Text(L10n.string("general.engine"))
             } footer: {
@@ -407,6 +411,23 @@ struct GeneralSettingsView: View {
         } message: {
             Text(L10n.string("general.doubleHideMessage"))
         }
+    }
+
+    @ViewBuilder
+    private var pointerReturnControls: some View {
+        Toggle(L10n.string("general.returnPointer"), isOn: $returnPointer)
+            .onChange(of: returnPointer) { appState.applyCurrentGestureConfiguration() }
+        if returnPointer {
+            Picker(L10n.string("general.pointerReturnTiming"), selection: $pointerReturnTiming) {
+                ForEach(PointerReturnTiming.allCases, id: \.self) { timing in
+                    Text(L10n.string("general.pointerReturnTiming.\(timing.rawValue)")).tag(timing)
+                }
+            }
+            .onChange(of: pointerReturnTiming) { appState.applyCurrentGestureConfiguration() }
+        }
+        Text(L10n.string("general.returnPointerHint"))
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 
     private var directTrackpadEnabledBinding: Binding<Bool> {

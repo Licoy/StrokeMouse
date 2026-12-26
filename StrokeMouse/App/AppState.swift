@@ -488,7 +488,9 @@ final class AppState {
                 policies: configStore.appPolicies,
                 groups: configStore.appGroups
             ),
-            ambiguityResolution: Self.ambiguityResolution(from: defaults)
+            ambiguityResolution: Self.ambiguityResolution(from: defaults),
+            pointerReturnTiming: defaults.bool(forKey: PreferenceKey.returnPointer)
+                ? PointerReturnTiming.load(from: defaults) : nil
         )
     }
 

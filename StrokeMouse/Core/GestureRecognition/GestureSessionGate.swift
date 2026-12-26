@@ -91,6 +91,7 @@ final class GestureSessionGate: @unchecked Sendable {
     private var activeAdmission: GestureInputAdmission?
     private var drainingSource: GestureInputSource?
     private var nextAdmissionID: UInt64 = 0
+    private var pointerReturnID: UInt64?
     private var drawEpoch: UInt64 = 0
     private var multitouchEpoch: UInt64 = 0
     private var drawInputsEnabled = true
@@ -103,8 +104,21 @@ final class GestureSessionGate: @unchecked Sendable {
 
     func updateContext(_ context: GestureInputAdmissionContext) {
         lock.lock()
+        // Configuration changes and entering diagnostics or suppression cancel
+        // pending pointer movement without changing a frozen action target.
+        pointerReturnID = nil
         currentContext = context
         lock.unlock()
+    }
+
+    func invalidatePointerReturn() {
+        lock.withLock { pointerReturnID = nil }
+    }
+
+    /// Even a complete second input still waiting on the main queue supersedes
+    /// the first draw. Check the tap-side admission, not just the visible session.
+    func canReturnPointer(for admissionID: UInt64) -> Bool {
+        lock.withLock { pointerReturnID == admissionID && activeAdmission == nil }
     }
 
     func claim(_ proposed: GestureInputSource) -> GestureInputAdmission? {
@@ -150,6 +164,7 @@ final class GestureSessionGate: @unchecked Sendable {
             return nil
         }
         nextAdmissionID &+= 1
+        pointerReturnID = proposed == .multitouch ? nil : nextAdmissionID
         return GestureInputAdmission(
             id: nextAdmissionID,
             epoch: epoch(for: proposed),
@@ -235,6 +250,7 @@ final class GestureSessionGate: @unchecked Sendable {
             return
         }
         drawInputsEnabled = false
+        pointerReturnID = nil
         drawEpoch &+= 1
         if let activeAdmission,
            activeAdmission.source != .multitouch
@@ -261,6 +277,7 @@ final class GestureSessionGate: @unchecked Sendable {
         let hadActiveAdmission =
             activeAdmission != nil || drainingSource != nil
         drawEpoch &+= 1
+        pointerReturnID = nil
         multitouchEpoch &+= 1
         activeAdmission = nil
         drainingSource = nil
@@ -276,6 +293,7 @@ final class GestureSessionGate: @unchecked Sendable {
         if source == .multitouch {
             multitouchEpoch &+= 1
         } else {
+            pointerReturnID = nil
             drawEpoch &+= 1
         }
     }

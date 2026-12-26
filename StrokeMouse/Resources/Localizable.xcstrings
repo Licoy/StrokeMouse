@@ -6133,6 +6133,66 @@
         "uk": {"stringUnit": {"state": "translated", "value": "Навіть найкращий результат має досягти порога збігу. Якщо вибирати найкращий збіг, може виконатися інша дія зі схожою лінією."}}
       }
     },
+    "general.returnPointer": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Return pointer to start position after gesture"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "手势完成后将指针移回起点"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "手勢完成後將指標移回起點"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "제스처 후 포인터를 시작 위치로 되돌리기"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "ジェスチャの後にポインタを開始位置に戻す"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Возвращать указатель в начальную точку после жеста"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Ramener le pointeur au point de départ après le geste"}},
+        "uk": {"stringUnit": {"state": "translated", "value": "Повертати вказівник у початкову точку після жесту"}}
+      }
+    },
+    "general.pointerReturnTiming": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "When to return the pointer"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "指针归位时机"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "指標歸位時機"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "포인터 복귀 시점"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "ポインタを戻すタイミング"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Когда возвращать указатель"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Retour du pointeur"}},
+        "uk": {"stringUnit": {"state": "translated", "value": "Коли повертати вказівник"}}
+      }
+    },
+    "general.pointerReturnTiming.beforeAction": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Before the action runs"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "动作执行前"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "執行動作前"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "동작 실행 전"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アクションの実行前"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Перед выполнением действия"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Avant l’exécution de l’action"}},
+        "uk": {"stringUnit": {"state": "translated", "value": "Перед виконанням дії"}}
+      }
+    },
+    "general.pointerReturnTiming.afterAction": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "After the action succeeds"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "动作执行成功后"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "成功執行動作後"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "동작이 성공한 후"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アクションの成功後"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "После успешного выполнения действия"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Après la réussite de l’action"}},
+        "uk": {"stringUnit": {"state": "translated", "value": "Після успішного виконання дії"}}
+      }
+    },
+    "general.returnPointerHint": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Only applies to recognized mouse and trackpad drawings. Moving the pointer after release cancels the return."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "仅在鼠标绘制或触控板绘制匹配成功时生效，松手后移动指针会取消本次归位。"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "僅在滑鼠繪製或觸控板繪製比對成功時生效，放開後移動指標會取消本次歸位。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "마우스나 트랙패드로 그린 제스처가 인식된 경우에만 적용됩니다. 버튼이나 키를 놓은 뒤 포인터를 움직이면 복귀가 취소됩니다."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "マウスまたはトラックパッドで描いたジェスチャが認識された場合にのみ適用されます。ボタンやキーを離した後にポインタを動かすと、開始位置には戻りません。"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Только для распознанных жестов, нарисованных мышью или на трекпаде. Если сдвинуть указатель после отпускания кнопки или клавиши, он не вернётся в начальную точку."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Uniquement pour les gestes reconnus tracés à la souris ou au trackpad. Déplacer le pointeur après avoir relâché le bouton ou la touche annule le retour."}},
+        "uk": {"stringUnit": {"state": "translated", "value": "Лише для розпізнаних жестів, намальованих мишею або на трекпаді. Якщо перемістити вказівник після відпускання кнопки чи клавіші, він не повернеться в початкову точку."}}
+      }
+    },
     "general.matchThreshold": {
       "localizations": {
         "en": {

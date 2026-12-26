@@ -1589,6 +1589,228 @@ final class GestureRuntimeTests: XCTestCase {
         XCTAssertEqual(platform.shortcutCount, 0)
     }
 
+    // MARK: - Pointer return
+
+    private func makePointerRuntime(
+        _ timing: PointerReturnTiming?,
+        profiles: [GestureProfile],
+        capturer: any GestureTargetCapturing = MutableRuntimeTargetCapturer(processIdentifier: 101)
+    ) throws -> (
+        runtime: GestureRuntime, mouse: RuntimeMouseEventSource, modifier: RuntimeModifierEventSource,
+        platform: RuntimeActionPlatform, pointer: RuntimePointer
+    ) {
+        let pointer = RuntimePointer()
+        let mouse = RuntimeMouseEventSource()
+        let modifier = RuntimeModifierEventSource()
+        let platform = RuntimeActionPlatform()
+        let runtime = GestureRuntime(
+            permissionManager: RuntimePermissionProvider(trusted: true),
+            actionExecutor: ActionExecutor(targetPlatform: platform),
+            targetCapturer: capturer,
+            mouseEventTap: mouse,
+            modifierEventTap: modifier,
+            trackpadClickEventTap: RuntimeTrackpadClickSource(),
+            pointerLocation: { .zero },
+            pointer: pointer.client,
+            dragScrollPoster: DragScrollRuntimePoster(),
+            multitouchSourceFactory: { RuntimeMultitouchSource() }
+        )
+        var settings = configuration(revision: 1, enabled: true, profiles: profiles)
+        XCTAssertNil(settings.pointerReturnTiming)
+        settings.pointerReturnTiming = timing
+        try runtime.apply(settings)
+        return (runtime, mouse, modifier, platform, pointer)
+    }
+
+    func testPointerReturnUsesOriginalQuartzLocationAtSelectedTime() async throws {
+        let origin = CGPoint(x: -50.5, y: 100)
+        let end = CGPoint(x: -50.5, y: -100)
+        for activation: DrawActivation in [.mouse(.default), .modifier(.function)] {
+            let profile = drawnShortcutProfile(id: UUID(), name: "Up", activation: activation)
+            for timing: PointerReturnTiming? in [nil, .beforeAction, .afterAction] {
+                let draw = try makePointerRuntime(timing, profiles: [profile])
+                let pointer = draw.pointer
+                pointer.position = end
+                draw.platform.onShortcut = {
+                    XCTAssertEqual(pointer.returns, timing == .beforeAction ? [origin] : [])
+                }
+                switch activation {
+                case .mouse:
+                    XCTAssertTrue(draw.mouse.press(.right, at: origin))
+                    draw.mouse.release(.right, at: end)
+                case .modifier(let key):
+                    draw.modifier.press(key, at: origin)
+                    draw.modifier.release(key, at: end)
+                }
+                await drainMainActor()
+                XCTAssertEqual(draw.platform.shortcutProcessIdentifiers, [101])
+                XCTAssertEqual(pointer.returns, timing == nil ? [] : [origin])
+            }
+        }
+    }
+
+    func testPointerReturnFailureKeepsTheSelectedSecondaryAction() async throws {
+        var profile = drawnShortcutProfile(id: UUID(), name: "Up", activation: .mouse(.default))
+        profile.secondaryAction = .shortcut(keyCode: 1, modifiers: 0, display: "S")
+        let draw = try makePointerRuntime(.beforeAction, profiles: [profile])
+        draw.pointer.result = .failure
+        XCTAssertTrue(draw.mouse.press(.right, at: CGPoint(x: 20, y: 300)))
+        XCTAssertTrue(draw.mouse.clickLeft())
+        draw.mouse.release(.right, at: draw.pointer.position)
+        await drainMainActor()
+        XCTAssertEqual(draw.pointer.returns, [CGPoint(x: 20, y: 300)])
+        XCTAssertEqual(draw.platform.shortcutKeyCodes, [1])
+        XCTAssertNil(draw.runtime.lastError)
+    }
+
+    func testPointerReturnAfterActionRequiresSuccessAndNoInterveningActivity() async throws {
+        enum Change: CaseIterable { case failed, moved, returned, disconnected, replaced, nextPress }
+        let profile = drawnShortcutProfile(id: UUID(), name: "Up", activation: .mouse(.default))
+        for change in Change.allCases {
+            let draw = try makePointerRuntime(.afterAction, profiles: [profile])
+            let pointer = draw.pointer
+            let mouse = draw.mouse
+            draw.platform.onShortcut = {
+                switch change {
+                case .failed: throw GestureTargetError.windowUnavailable
+                case .moved: pointer.position.x += 1
+                case .returned: pointer.activityCount += 2
+                case .disconnected: pointer.display = nil
+                case .replaced: pointer.display = 2
+                case .nextPress:
+                    // The next down/up is still waiting on the main actor.
+                    XCTAssertTrue(mouse.press(.right, at: pointer.position))
+                    mouse.release(.right, at: pointer.position)
+                }
+            }
+            beginDraw(.mouse(.default), mouse: mouse, modifier: draw.modifier)
+            endDraw(.mouse(.default), mouse: mouse, modifier: draw.modifier)
+            await drainMainActor()
+            XCTAssertEqual(draw.platform.shortcutCount, change == .failed ? 0 : 1)
+            XCTAssertEqual(draw.runtime.lastError != nil, change == .failed)
+            XCTAssertTrue(pointer.returns.isEmpty, "\(change)")
+        }
+    }
+
+    func testPointerReturnBeforeActionChecksAgainAfterWindowCapture() async throws {
+        enum Change: CaseIterable { case none, moved, disabled, revoked, diagnostics, sleep, displayLayout }
+        let profile = drawnShortcutProfile(id: UUID(), name: "Up", activation: .mouse(.default))
+        for change in Change.allCases {
+            let capturer = BlockingIdentifyingRuntimeTargetCapturer(
+                identityProcessIdentifier: 101, windowProcessIdentifier: 202
+            )
+            defer { capturer.unblock() }
+            let draw = try makePointerRuntime(.beforeAction, profiles: [profile], capturer: capturer)
+            beginDraw(.mouse(.default), mouse: draw.mouse, modifier: draw.modifier)
+            endDraw(.mouse(.default), mouse: draw.mouse, modifier: draw.modifier)
+            await drainMainActor()
+            XCTAssertEqual(draw.runtime.lastMatch?.profile.id, profile.id)
+            XCTAssertTrue(draw.pointer.returns.isEmpty)
+            XCTAssertEqual(draw.platform.shortcutCount, 0)
+            switch change {
+            case .none: break
+            case .moved: draw.pointer.position.x += 1
+            case .disabled:
+                try draw.runtime.apply(configuration(revision: 2, enabled: true, profiles: [profile]))
+            case .revoked:
+                draw.runtime.accessibilityTrustDidChange(false)
+                draw.runtime.accessibilityTrustDidChange(true)
+            case .diagnostics: draw.runtime.beginDiagnostics().end()
+            case .displayLayout:
+                NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+            case .sleep:
+                draw.runtime.handleSleep()
+                draw.runtime.handleWake()
+            }
+            capturer.unblock()
+            await waitForCombination { draw.platform.shortcutCount == 1 }
+            XCTAssertEqual(draw.platform.shortcutProcessIdentifiers, [202])
+            XCTAssertEqual(draw.pointer.returns, change == .none ? [CGPoint(x: 20, y: 300)] : [])
+        }
+    }
+
+    func testPointerReturnSkipsDiagnosticsShortClicksMissesAndInterruptions() async throws {
+        let profile = drawnShortcutProfile(id: UUID(), name: "Up", activation: .mouse(.default))
+        let draw = try makePointerRuntime(.beforeAction, profiles: [profile])
+        let start = CGPoint(x: 20, y: 300)
+        let diagnostic = draw.runtime.beginDiagnostics()
+        XCTAssertTrue(draw.mouse.press(.right, at: start))
+        draw.mouse.release(.right, at: draw.pointer.position)
+        await drainMainActor()
+        XCTAssertEqual(draw.runtime.lastDrawDiagnostic?.evaluation?.decision, .accepted)
+        diagnostic.end()
+        for end in [start, CGPoint(x: 20, y: 500)] {
+            draw.pointer.position = end
+            XCTAssertTrue(draw.mouse.press(.right, at: start))
+            draw.mouse.release(.right, at: end)
+            await drainMainActor()
+        }
+        XCTAssertEqual(draw.mouse.replayedClicks, 1)
+        XCTAssertEqual(draw.runtime.state.lastOutcome, .noMatch)
+        XCTAssertTrue(draw.mouse.press(.right, at: start))
+        await drainMainActor()
+        draw.mouse.interrupt(.right, at: draw.pointer.position)
+        await drainMainActor()
+        XCTAssertEqual(draw.runtime.state.lastOutcome, .cancelled)
+        XCTAssertTrue(draw.pointer.returns.isEmpty)
+        XCTAssertEqual(draw.platform.shortcutCount, 0)
+    }
+
+    func testPointerReturnExcludesEdgeDrawingAndMappedButtons() async throws {
+        let paths = [[CodablePoint(x: 0, y: 0), CodablePoint(x: 0, y: -150)]]
+        let combo = GestureProfile(name: "Edge", input: .mouseCombination(
+            MouseCombinationGesture(edge: .top, action: .rightGesture, drawingPaths: paths)),
+            action: .shortcut(keyCode: 2, modifiers: 0, display: "D"))
+        let draw = try makePointerRuntime(.beforeAction, profiles: [combo, buttonMapping(name: "Back")])
+        let frame = CGDisplayBounds(CGMainDisplayID())
+        let edge = CGPoint(x: frame.midX, y: frame.minY + 1)
+        draw.pointer.position = CGPoint(x: edge.x, y: edge.y + 150)
+        XCTAssertTrue(draw.mouse.press(.right, at: edge))
+        draw.mouse.release(.right, at: draw.pointer.position)
+        await drainMainActor()
+        XCTAssertTrue(draw.mouse.press(.sideBack, at: edge))
+        draw.mouse.release(.sideBack, at: draw.pointer.position)
+        await drainMainActor()
+        XCTAssertEqual(draw.platform.shortcutKeyCodes, [2, 1])
+        XCTAssertTrue(draw.pointer.returns.isEmpty)
+    }
+
+    func testPointerReturnSkipsDragScrollAndDirectTrackpadClick() async throws {
+        let source = RuntimeMultitouchSource()
+        let click = RuntimeTrackpadClickSource()
+        let mouse = RuntimeMouseEventSource()
+        let pointer = RuntimePointer()
+        let poster = DragScrollRuntimePoster()
+        let platform = RuntimeActionPlatform()
+        let runtime = GestureRuntime(
+            permissionManager: RuntimePermissionProvider(trusted: true),
+            actionExecutor: ActionExecutor(targetPlatform: platform),
+            targetCapturer: MutableRuntimeTargetCapturer(processIdentifier: 101),
+            mouseEventTap: mouse, modifierEventTap: RuntimeModifierEventSource(),
+            trackpadClickEventTap: click,
+            pointerLocation: { .zero }, pointer: pointer.client,
+            dragScrollPoster: poster,
+            multitouchSourceFactory: { source }
+        )
+        var pressed = shortcutProfile(name: "Click")
+        pressed.input = .trackpad(.click(.three, .single))
+        var settings = configuration(revision: 1, enabled: true, profiles: [dragScrollProfile(), pressed])
+        settings.pointerReturnTiming = .afterAction
+        try runtime.apply(settings)
+
+        XCTAssertTrue(mouse.press(.right, at: CGPoint(x: 20, y: 300)))
+        mouse.release(.right, at: pointer.position)
+        await drainMainActor()
+        XCTAssertEqual(poster.phases, [1, 4])
+        source.emit(frame(at: 1, points: basePoints()))
+        source.emit(frame(at: 1.07, points: basePoints()))
+        XCTAssertTrue(click.press())
+        source.emit(frame(at: 1.12, points: [:]))
+        await drainMainActor()
+        XCTAssertEqual(platform.shortcutCount, 1)
+        XCTAssertTrue(pointer.returns.isEmpty)
+    }
+
     // MARK: - Secondary action (left-click chord)
 
     func testChordClickRunsOnlySecondaryAction() async throws {
@@ -4502,7 +4724,29 @@ private final class BlockingIdentifyingRuntimeTargetCapturer: GestureTargetIdent
 }
 
 @MainActor
+private final class RuntimePointer {
+    var position = CGPoint(x: 20, y: 100)
+    var display: CGDirectDisplayID? = 1
+    var activityCount: UInt64 = 0
+    var result: CGError = .success
+    private(set) var returns: [CGPoint] = []
+
+    var client: GesturePointer {
+        GesturePointer(
+            display: { _ in self.display },
+            location: { self.position },
+            activityCount: { self.activityCount },
+            warp: { point in
+                self.returns.append(point)
+                return self.result
+            }
+        )
+    }
+}
+
+@MainActor
 private final class RuntimeActionPlatform: GestureTargetActionPlatform {
+    var onShortcut: (() throws -> Void)?
     private(set) var shortcutCount = 0
     private(set) var shortcutProcessIdentifiers: [pid_t] = []
     private(set) var shortcutKeyCodes: [UInt16] = []
@@ -4516,6 +4760,7 @@ private final class RuntimeActionPlatform: GestureTargetActionPlatform {
         beforePosting: (() -> Void)?
     ) async throws {
         beforePosting?()
+        try onShortcut?()
         shortcutCount += 1
         shortcutDeliveries.append(ShortcutAction.postingDelivery)
         shortcutProcessIdentifiers.append(target.processIdentifier)

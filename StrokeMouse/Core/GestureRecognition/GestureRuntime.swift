@@ -126,6 +126,7 @@ final class GestureRuntime {
         let targeted: [TargetedGesture]
         let preparedTemplates: [TemplateMatcher.PreparedPath]
         let clickQuartzLocation: CGPoint?
+        let pointerReturnStart: PointerReturn.Start?
         let origin: CGPoint
         let recognitionPolicy: GestureRecognitionPolicy
         let showsHUD: Bool
@@ -224,6 +225,7 @@ final class GestureRuntime {
     private let actionExecutor: ActionExecutor
     private let targetCapturer: any GestureTargetCapturing
     private let pointerLocation: () -> CGPoint
+    private let pointer: GesturePointer
     private let dragScrollPoster: ScrollEventPosting
     private let dragScrollEventFactory: (MouseDragScrollSession.Frame) -> CGEvent?
     private let wheelActionTime: () -> TimeInterval
@@ -285,6 +287,7 @@ final class GestureRuntime {
             TrackpadClickEventTap(),
         doubleClickInterval: TimeInterval = NSEvent.doubleClickInterval,
         pointerLocation: @escaping () -> CGPoint = { NSEvent.mouseLocation },
+        pointer: GesturePointer = .system,
         wheelActionTime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         dragScrollPoster: ScrollEventPosting = CGScrollEventPoster(),
         dragScrollEventFactory: @escaping (MouseDragScrollSession.Frame) -> CGEvent? = {
@@ -303,6 +306,7 @@ final class GestureRuntime {
         self.dragScrollPoster = dragScrollPoster
         self.dragScrollEventFactory = dragScrollEventFactory
         self.pointerLocation = pointerLocation
+        self.pointer = pointer
         self.wheelActionTime = wheelActionTime
         self.mouseEventTap = mouseEventTap
         self.modifierEventTap = modifierEventTap
@@ -1482,6 +1486,8 @@ final class GestureRuntime {
             targeted: targeted,
             preparedTemplates: needsTemplates ? Self.viabilityTemplates(for: targeted) : [],
             clickQuartzLocation: clickQuartzLocation,
+            pointerReturnStart: tracksPath && mode == .normal
+                ? pointer.start(for: admission, at: quartzLocation) : nil,
             origin: point,
             recognitionPolicy: recognitionPolicy(
                 for: frozenConfiguration
@@ -1741,7 +1747,10 @@ final class GestureRuntime {
             }, mode: finished.mode, source: source
         ) { return }
         if finished.isDrawing || finished.mode == .diagnostic {
-            recognizeDrawn(finished)
+            let pointerReturn = finished.pointerReturnStart.map {
+                PointerReturn(start: $0, end: quartzLocation, activityCount: pointer.activityCount())
+            }
+            recognizeDrawn(finished, pointerReturn: pointerReturn)
         } else if finished.chordClicked {
             // A chord is deliberate gesture input: replaying the trigger
             // click would open a context menu the user never asked for.
@@ -1923,7 +1932,7 @@ final class GestureRuntime {
         }
     }
 
-    private func recognizeDrawn(_ session: DrawSession) {
+    private func recognizeDrawn(_ session: DrawSession, pointerReturn: PointerReturn?) {
         let evaluation = GestureRecognitionEvaluator.evaluateDrawn(
             path: session.path,
             profiles: session.targeted.map(\.profile),
@@ -1980,7 +1989,8 @@ final class GestureRuntime {
             usesSecondaryAction: session.chordClicked,
             score: accepted.score,
             mode: session.mode,
-            source: session.source
+            source: session.source,
+            pointerReturn: pointerReturn
         )
         publishDrawDiagnostic(
             session: session,
@@ -2856,7 +2866,8 @@ final class GestureRuntime {
         announcesMatch: Bool = true,
         score: Double?,
         mode: SessionMode,
-        source: GestureInputSource
+        source: GestureInputSource,
+        pointerReturn: PointerReturn? = nil
     ) {
         let result = GestureMatchResult(
             profile: targeted.profile,
@@ -2881,13 +2892,21 @@ final class GestureRuntime {
             )
         }
         guard mode.executesActions else { return }
+        // Screen-edge combinations also pass through drawn recognition.
+        let request: PointerReturn? = if case .drawn = targeted.profile.input { pointerReturn } else { nil }
         Task { @MainActor [weak self] in
             do {
                 let target = action.requiresCapturedTarget ? await targeted.actionTarget() : targeted.target
+                if let self, let request, request.start.timing == .beforeAction {
+                    self.pointer.restore(request, gate: self.sessionGate)
+                }
                 try await ShortcutAction.$postingDelivery.withValue(
                     ShortcutAction.delivery(for: targeted.profile.input, action: action)
                 ) {
                     try await self?.actionExecutor.execute(action, target: target)
+                }
+                if let self, let request, request.start.timing == .afterAction {
+                    self.pointer.restore(request, gate: self.sessionGate)
                 }
             } catch {
                 self?.lastError = error.localizedDescription
@@ -2938,7 +2957,8 @@ final class GestureRuntime {
     private func installWorkspaceObservers() {
         displayObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-        ) { [weak self] _ in
+        ) { [weak self, weak sessionGate] _ in
+            sessionGate?.invalidatePointerReturn()
             Task { @MainActor in self?.refreshCombinationDisplays() }
         }
         let center = NSWorkspace.shared.notificationCenter
