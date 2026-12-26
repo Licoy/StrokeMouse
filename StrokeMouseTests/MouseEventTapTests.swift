@@ -113,6 +113,124 @@ final class MouseEventTapTests: XCTestCase {
         XCTAssertNotNil(tap.handle(type: .rightMouseUp, event: up))
     }
 
+    func testMagicMouseRightClickPrecedesDrawingAndOnlyConsumesItsOwnUp() throws {
+        let tap = MouseEventTap(senderIDProvider: { $0.timestamp })
+        tap.shouldCapture = { _, _, _ in
+            XCTFail("A claimed press cannot also start a drawing")
+            return .passThrough
+        }
+        tap.onEvent = { _, _ in XCTFail("No drawing or chord events") }
+        var senders: [UInt64] = []
+        tap.magicMousePress.onPress = { sender, canSwallow in
+            XCTAssertTrue(canSwallow)
+            senders.append(sender)
+            return .swallow
+        }
+        let down = try makeMouseEvent(type: .rightMouseDown, button: .right)
+        let up = try makeMouseEvent(type: .rightMouseUp, button: .right)
+        down.timestamp = 42
+        XCTAssertNil(tap.handle(type: .rightMouseDown, event: down))
+        XCTAssertTrue(tap.magicMousePress.hasPendingRelease)
+        XCTAssertNotNil(tap.handle(type: .tapDisabledByTimeout, event: down))
+        XCTAssertNotNil(tap.handle(type: .leftMouseDown, event: down))
+        XCTAssertNotNil(tap.handle(type: .leftMouseUp, event: up))
+        up.timestamp = 43
+        XCTAssertNotNil(tap.handle(type: .rightMouseUp, event: up))
+        up.timestamp = 42
+        for marker in [replayEventMarker, MouseEventTap.combinationReplayMarker] {
+            let replayDown = try makeMouseEvent(type: .rightMouseDown, button: .right)
+            let replayUp = try makeMouseEvent(type: .rightMouseUp, button: .right)
+            replayDown.timestamp = 42
+            replayUp.timestamp = 42
+            replayDown.setIntegerValueField(.eventSourceUserData, value: marker)
+            replayUp.setIntegerValueField(.eventSourceUserData, value: marker)
+            XCTAssertEqual(replayDown.getIntegerValueField(.eventSourceUserData), marker)
+            XCTAssertEqual(replayUp.getIntegerValueField(.eventSourceUserData), marker)
+            XCTAssertNotNil(tap.handle(type: .rightMouseDown, event: replayDown))
+            XCTAssertNotNil(tap.handle(type: .rightMouseUp, event: replayUp))
+        }
+        XCTAssertEqual(up.getIntegerValueField(.eventSourceUserData), 0)
+        XCTAssertEqual(up.timestamp, 42)
+        XCTAssertNil(tap.handle(type: .rightMouseUp, event: up))
+        XCTAssertFalse(tap.magicMousePress.hasPendingRelease)
+        XCTAssertNotNil(tap.handle(type: .rightMouseUp, event: up))
+        XCTAssertEqual(senders, [42])
+    }
+
+    func testUnclaimedRightPressStillDrawsAndInterruptedDrawingCannotBeReclaimed() throws {
+        let tap = MouseEventTap(senderIDProvider: { _ in 42 }, buttonStateProvider: { _ in true })
+        var decisions: [Bool] = []
+        tap.magicMousePress.onPress = { _, canSwallow in
+            decisions.append(canSwallow)
+            return canSwallow ? .passThrough : .swallow
+        }
+        var observed: [String] = []
+        tap.onEvent = { event, _ in observed.append(Self.describe(event)) }
+        let down = try makeMouseEvent(type: .rightMouseDown, button: .right)
+        let up = try makeMouseEvent(type: .rightMouseUp, button: .right)
+
+        XCTAssertNil(tap.handle(type: .rightMouseDown, event: down))
+        XCTAssertNil(tap.handle(type: .rightMouseUp, event: up))
+        XCTAssertNil(tap.handle(type: .rightMouseDown, event: down))
+        XCTAssertNotNil(tap.handle(type: .tapDisabledByTimeout, event: down))
+        XCTAssertNotNil(tap.handle(type: .rightMouseDown, event: down))
+        XCTAssertNotNil(tap.handle(type: .rightMouseUp, event: up))
+        XCTAssertEqual(decisions, [true, true, false])
+        XCTAssertEqual(observed, ["down", "up", "down", "interrupted", "drained"])
+        XCTAssertFalse(tap.magicMousePress.hasPendingRelease)
+    }
+
+    func testInterleavedRightClicksPairOnlyBySender() throws {
+        let tap = MouseEventTap(senderIDProvider: { $0.timestamp })
+        tap.watchedButtons = []
+        var releases = 0
+        tap.magicMousePress.onRelease = { releases += 1 }
+        tap.magicMousePress.onPress = { sender, _ in
+            XCTAssertNotEqual(sender, 0)
+            return sender == 42 || sender == 44 ? .swallow : .passThrough
+        }
+        let down = try makeMouseEvent(type: .rightMouseDown, button: .right)
+        let up = try makeMouseEvent(type: .rightMouseUp, button: .right)
+        down.timestamp = 42
+        XCTAssertNil(tap.handle(type: .rightMouseDown, event: down))
+        for sender in [0, 43] as [UInt64] {
+            down.timestamp = sender
+            XCTAssertNotNil(tap.handle(type: .rightMouseDown, event: down))
+            up.timestamp = sender
+            XCTAssertNotNil(tap.handle(type: .rightMouseUp, event: up))
+        }
+        down.timestamp = 44
+        XCTAssertNil(tap.handle(type: .rightMouseDown, event: down))
+        up.timestamp = 42
+        XCTAssertNil(tap.handle(type: .rightMouseUp, event: up))
+        XCTAssertTrue(tap.magicMousePress.hasPendingRelease)
+        XCTAssertEqual(releases, 0)
+        up.timestamp = 44
+        XCTAssertNil(tap.handle(type: .rightMouseUp, event: up))
+        XCTAssertFalse(tap.magicMousePress.hasPendingRelease)
+        XCTAssertEqual(releases, 1)
+    }
+
+    func testMagicMouseFreshDownDrainsLostReleaseAndStopClearsPair() throws {
+        let tap = MouseEventTap(senderIDProvider: { _ in 42 })
+        tap.watchedButtons = []
+        var releases = 0
+        tap.magicMousePress.onRelease = { releases += 1 }
+        tap.magicMousePress.onPress = { _, _ in .swallow }
+        let down = try makeMouseEvent(type: .rightMouseDown, button: .right)
+        let up = try makeMouseEvent(type: .rightMouseUp, button: .right)
+        XCTAssertNil(tap.handle(type: .rightMouseDown, event: down))
+        tap.magicMousePress.onPress = nil
+        XCTAssertNotNil(tap.handle(type: .rightMouseDown, event: down))
+        XCTAssertNotNil(tap.handle(type: .rightMouseUp, event: up))
+        XCTAssertEqual(releases, 1)
+        tap.magicMousePress.onPress = { _, _ in .swallow }
+        XCTAssertNil(tap.handle(type: .rightMouseDown, event: down))
+        tap.stop()
+        XCTAssertFalse(tap.magicMousePress.hasPendingRelease)
+        XCTAssertEqual(releases, 1)
+    }
+
     func testRejectedSessionClaimPassesDownAndUpThroughUnchanged() throws {
         let tap = MouseEventTap()
         tap.watchedButtons = [.right]

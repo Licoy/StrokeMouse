@@ -1,28 +1,33 @@
 import CoreGraphics
 import Foundation
 
-/// A physical press made while a grouped set of fingers rested on the trackpad.
+/// A physical press made while fingers rested on a multitouch surface.
 struct TrackpadPress: Equatable, Sendable {
     let sequenceID: UInt64
     let fingers: Int
     let centroid: CGPoint
+    var device: MultitouchDeviceKind = .trackpad
+    var deviceID: UInt64 = 0
 }
 
 enum TrackpadPressResolution: Equatable, Sendable {
-    /// No finger is on the trackpad: an ordinary pointer click.
+    /// No live sequence on the corresponding device.
     case unrelated
     /// The sequence was pressed, but the press is not an armed click gesture.
     case observed
     case click(TrackpadPress)
 }
 
-/// Correlates left-button edges with the current contact sequence.
+/// Correlates physical button edges with the current contact sequence.
 ///
 /// Frames are recorded on the runtime input queue; `press` runs on the click
 /// tap thread, so every entry point only takes this lock.
 final class TrackpadPressArbiter: @unchecked Sendable {
     private struct Sequence {
         let id: UInt64
+        let device: MultitouchDeviceKind
+        let deviceID: UInt64
+        var senderID: UInt64?
         let landedAt: TimeInterval
         var lastLandingAt: TimeInterval
         var active: [Int: CGPoint]
@@ -31,6 +36,26 @@ final class TrackpadPressArbiter: @unchecked Sendable {
         var hasLifted = false
         var armedFingerCounts: Set<Int> = []
         var wasPressed = false
+
+        mutating func updateTrackpadContacts(
+            _ contacts: [Int: CGPoint], timestamp: TimeInterval
+        ) {
+            if active.keys.contains(where: { contacts[$0] == nil }) {
+                hasLifted = true
+            }
+            for (id, point) in contacts {
+                if let origin = origins[id] {
+                    maximumTravel = max(
+                        maximumTravel,
+                        hypot(point.x - origin.x, point.y - origin.y)
+                    )
+                } else {
+                    origins[id] = point
+                    lastLandingAt = timestamp
+                }
+            }
+            active = contacts
+        }
     }
 
     private static let timeTolerance: TimeInterval = 1e-9
@@ -46,44 +71,50 @@ final class TrackpadPressArbiter: @unchecked Sendable {
     /// Returns whether the frame's sequence has been physically pressed. The
     /// release frame still reports it so the lift can reject a tap.
     func record(_ frame: TrackpadTouchFrame, sequenceID: UInt64) -> Bool {
-        let active = Dictionary(
+        var active = Dictionary(
             frame.contacts.filter(\.phase.isActive).map {
                 ($0.id, $0.position)
             },
             uniquingKeysWith: { _, latest in latest }
         )
+        // Parked fingers count towards a press, but cannot keep an ended
+        // gesture armed. Count each physical contact at most once.
+        if frame.device == .magicMouse, !active.isEmpty {
+            for contact in frame.restingContacts where contact.phase.isActive {
+                active[contact.id] = contact.position
+            }
+        }
         return lock.withLock {
             guard !active.isEmpty else {
                 let wasPressed = sequence?.id == sequenceID
+                    && sequence?.device == frame.device
+                    && sequence?.deviceID == frame.deviceID
                     && sequence?.wasPressed == true
                 sequence = nil
                 return wasPressed
             }
-            guard var current = sequence, current.id == sequenceID else {
+            guard var current = sequence, current.id == sequenceID,
+                  current.device == frame.device, current.deviceID == frame.deviceID
+            else {
                 sequence = Sequence(
                     id: sequenceID,
+                    device: frame.device,
+                    deviceID: frame.deviceID,
+                    senderID: frame.senderID,
                     landedAt: frame.timestamp,
                     lastLandingAt: frame.timestamp,
                     active: active,
-                    origins: active
+                    origins: frame.device == .trackpad ? active : [:]
                 )
                 return false
             }
-            if current.active.keys.contains(where: { active[$0] == nil }) {
-                current.hasLifted = true
+            if current.device == .magicMouse {
+                // Losing identity must not transfer an armed press to a new sender.
+                if current.senderID != frame.senderID { current.senderID = nil }
+                current.active = active
+            } else {
+                current.updateTrackpadContacts(active, timestamp: frame.timestamp)
             }
-            for (id, point) in active {
-                if let origin = current.origins[id] {
-                    current.maximumTravel = max(
-                        current.maximumTravel,
-                        hypot(point.x - origin.x, point.y - origin.y)
-                    )
-                } else {
-                    current.origins[id] = point
-                    current.lastLandingAt = frame.timestamp
-                }
-            }
-            current.active = active
             sequence = current
             return current.wasPressed
         }
@@ -103,7 +134,9 @@ final class TrackpadPressArbiter: @unchecked Sendable {
     /// set may become a click, and only when the tap can swallow the edge.
     func press(canSwallow: Bool) -> TrackpadPressResolution {
         lock.withLock {
-            guard var current = sequence else { return .unrelated }
+            guard var current = sequence, current.device == .trackpad else {
+                return .unrelated
+            }
             current.wasPressed = true
             sequence = current
             let fingers = current.active.count
@@ -116,18 +149,39 @@ final class TrackpadPressArbiter: @unchecked Sendable {
             else {
                 return .observed
             }
-            let sum = current.active.values.reduce(CGPoint.zero) {
-                CGPoint(x: $0.x + $1.x, y: $0.y + $1.y)
-            }
-            return .click(TrackpadPress(
-                sequenceID: current.id,
-                fingers: fingers,
-                centroid: CGPoint(
-                    x: sum.x / CGFloat(fingers),
-                    y: sum.y / CGFloat(fingers)
-                )
-            ))
+            return Self.click(current)
         }
+    }
+
+    /// Either button can press a Magic Mouse. Unlike a trackpad, parked
+    /// fingers may leave and return, so use the current surface count.
+    func pressMagicMouse(senderID: UInt64, canSwallow: Bool) -> TrackpadPressResolution {
+        lock.withLock {
+            guard senderID != 0, var current = sequence,
+                  current.device == .magicMouse, current.senderID == senderID
+            else { return .unrelated }
+            current.wasPressed = true
+            sequence = current
+            let fingers = current.active.count
+            guard canSwallow, (2...4).contains(fingers),
+                  current.armedFingerCounts.contains(fingers)
+            else { return .observed }
+            return Self.click(current)
+        }
+    }
+
+    private static func click(_ current: Sequence) -> TrackpadPressResolution {
+        let fingers = current.active.count
+        let sum = current.active.values.reduce(CGPoint.zero) {
+            CGPoint(x: $0.x + $1.x, y: $0.y + $1.y)
+        }
+        return .click(TrackpadPress(
+            sequenceID: current.id,
+            fingers: fingers,
+            centroid: CGPoint(x: sum.x / CGFloat(fingers), y: sum.y / CGFloat(fingers)),
+            device: current.device,
+            deviceID: current.deviceID
+        ))
     }
 
     func reset() {

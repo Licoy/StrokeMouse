@@ -12,7 +12,11 @@ final class TrackpadClickEventTapTests: XCTestCase {
                        "Filtering movement can freeze the system cursor")
         XCTAssertFalse(maskContains(mask, .mouseMoved))
         XCTAssertFalse(maskContains(mask, .rightMouseDown))
+        XCTAssertFalse(maskContains(mask, .rightMouseUp))
+        XCTAssertFalse(maskContains(mask, .rightMouseDragged))
         XCTAssertFalse(maskContains(mask, .otherMouseDown))
+        XCTAssertFalse(maskContains(mask, .otherMouseUp))
+        XCTAssertFalse(maskContains(mask, .otherMouseDragged))
     }
 
     func testOnlyClickGesturesInstallAnActiveFilter() {
@@ -107,6 +111,118 @@ final class TrackpadClickEventTapTests: XCTestCase {
 
         XCTAssertNotNil(tap.handle(type: .leftMouseDown, event: down))
         XCTAssertEqual(pressCount, 0)
+    }
+
+    func testMagicMouseLeftPressKeepsItsOwnUpAcrossDisableAndModeChange() throws {
+        let tap = TrackpadClickEventTap(senderIDProvider: { $0.timestamp })
+        tap.interceptsPresses = true
+        var releases = 0
+        tap.magicMousePress.onRelease = { [weak tap] in
+            XCTAssertEqual(tap?.magicMousePress.hasPendingRelease, false)
+            releases += 1
+        }
+        tap.magicMousePress.onPress = { sender, canSwallow in
+            XCTAssertEqual(sender, 42)
+            XCTAssertTrue(canSwallow)
+            return .swallow
+        }
+        tap.onPress = { _ in
+            XCTFail("The press already belongs to Magic Mouse")
+            return .passThrough
+        }
+        let down = try makeEvent(.leftMouseDown)
+        down.timestamp = 42
+        let up = try makeEvent(.leftMouseUp)
+        XCTAssertNil(tap.handle(type: .leftMouseDown, event: down))
+        XCTAssertTrue(tap.magicMousePress.hasPendingRelease)
+        XCTAssertNotNil(tap.handle(type: .tapDisabledByUserInput, event: down))
+        tap.interceptsPresses = false
+        tap.magicMousePress.onPress = nil
+        for sender in [0, 43] as [UInt64] {
+            up.timestamp = sender
+            XCTAssertNotNil(tap.handle(type: .leftMouseUp, event: up))
+        }
+        up.timestamp = 42
+        let replayUp = try makeEvent(.leftMouseUp)
+        replayUp.timestamp = 42
+        replayUp.setIntegerValueField(.eventSourceUserData, value: MouseEventTap.replayEventMarker)
+        XCTAssertEqual(replayUp.getIntegerValueField(.eventSourceUserData), MouseEventTap.replayEventMarker)
+        XCTAssertNotNil(tap.handle(type: .leftMouseUp, event: replayUp))
+        XCTAssertEqual(releases, 0)
+        XCTAssertEqual(up.getIntegerValueField(.eventSourceUserData), 0)
+        XCTAssertEqual(up.timestamp, 42)
+        XCTAssertNil(tap.handle(type: .leftMouseUp, event: up))
+        XCTAssertNotNil(tap.handle(type: .leftMouseUp, event: up))
+        XCTAssertEqual(releases, 1)
+    }
+
+    func testUnconfiguredMagicMouseFilterSkipsHIDSenderLookup() throws {
+        let tap = TrackpadClickEventTap(senderIDProvider: { _ in
+            XCTFail("An idle filter needs no HID event")
+            return 0
+        })
+        let down = try makeEvent(.leftMouseDown)
+        let up = try makeEvent(.leftMouseUp)
+        XCTAssertNotNil(tap.handle(type: .leftMouseDown, event: down))
+        XCTAssertNotNil(tap.handle(type: .leftMouseUp, event: up))
+    }
+
+    func testMagicMouseListenOnlyObservesKnownLeftEdgesOnly() throws {
+        let tap = TrackpadClickEventTap(senderIDProvider: { $0.timestamp })
+        var senders: [UInt64] = []
+        tap.magicMousePress.onPress = { senderID, canSwallow in
+            XCTAssertFalse(canSwallow)
+            senders.append(senderID)
+            return .swallow
+        }
+        let down = try makeEvent(.leftMouseDown)
+        down.timestamp = 0
+        XCTAssertNotNil(tap.handle(type: .leftMouseDown, event: down))
+        down.timestamp = 42
+        XCTAssertNotNil(tap.handle(type: .rightMouseDown, event: down))
+        XCTAssertNotNil(tap.handle(type: .leftMouseDown, event: down))
+        down.setIntegerValueField(.eventSourceUserData, value: MouseEventTap.replayEventMarker)
+        XCTAssertNotNil(tap.handle(type: .leftMouseDown, event: down))
+        XCTAssertEqual(senders, [42])
+        XCTAssertFalse(tap.magicMousePress.hasPendingRelease)
+    }
+
+    func testDeviceChangesUnblockReinstallationAndKeepOneGenerationOfLeftReleases() throws {
+        let tap = TrackpadClickEventTap(senderIDProvider: { _ in 42 })
+        tap.interceptsPresses = true
+        tap.magicMousePress.onPress = { _, _ in .swallow }
+        var releases = 0
+        tap.magicMousePress.onRelease = { [weak tap] in
+            XCTAssertEqual(tap?.magicMousePress.hasPendingRelease, false)
+            releases += 1
+        }
+        let down = try makeEvent(.leftMouseDown)
+        let up = try makeEvent(.leftMouseUp)
+
+        XCTAssertNil(tap.handle(type: .leftMouseDown, event: down))
+        tap.magicMousePress.devicesChanged()
+        XCTAssertFalse(tap.magicMousePress.hasPendingRelease)
+        XCTAssertNil(tap.handle(type: .leftMouseUp, event: up))
+        XCTAssertEqual(releases, 1)
+
+        XCTAssertNil(tap.handle(type: .leftMouseDown, event: down))
+        tap.magicMousePress.devicesChanged()
+        tap.magicMousePress.devicesChanged()
+        XCTAssertNotNil(tap.handle(type: .leftMouseUp, event: up))
+        XCTAssertEqual(releases, 2)
+    }
+
+    func testDeclinedMagicMouseLeftPressKeepsTrackpadArbitration() throws {
+        let tap = TrackpadClickEventTap(senderIDProvider: { _ in 42 })
+        tap.interceptsPresses = true
+        tap.magicMousePress.onPress = { _, _ in .passThrough }
+        tap.onPress = { _ in .swallow }
+        let down = try makeEvent(.leftMouseDown)
+        let up = try makeEvent(.leftMouseUp)
+
+        XCTAssertNil(tap.handle(type: .leftMouseDown, event: down))
+        XCTAssertFalse(tap.magicMousePress.hasPendingRelease)
+        XCTAssertNil(tap.handle(type: .leftMouseUp, event: up))
     }
 
     private func makeEvent(_ type: CGEventType) throws -> CGEvent {

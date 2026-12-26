@@ -138,6 +138,7 @@ final class MouseEventTap: @unchecked Sendable {
     private var shouldCaptureStorage:
         ((MouseTriggerButton, CGPoint, CGEventFlags) -> CaptureDecision)?
     private let stateLock = NSLock()
+    let magicMousePress: MagicMousePressFilter
     private let buttonStateProvider:
         @Sendable (MouseTriggerButton) -> Bool
 
@@ -171,6 +172,9 @@ final class MouseEventTap: @unchecked Sendable {
     }
 
     init(
+        senderIDProvider: @escaping MagicMousePressFilter.SenderIDProvider = {
+            SMTrackpadEventSenderID($0)
+        },
         buttonStateProvider: @escaping @Sendable (
             MouseTriggerButton
         ) -> Bool = { button in
@@ -180,6 +184,7 @@ final class MouseEventTap: @unchecked Sendable {
             )
         }
     ) {
+        magicMousePress = MagicMousePressFilter(senderIDProvider: senderIDProvider)
         self.buttonStateProvider = buttonStateProvider
     }
 
@@ -252,6 +257,7 @@ final class MouseEventTap: @unchecked Sendable {
     func stop() {
         MouseCombinationScrollBridge.shared.remove(self)
         controlQueue.sync {
+            defer { magicMousePress.reset() }
             guard isRunning || runLoop != nil || thread != nil else { return }
 
             stateLock.withLock {
@@ -433,8 +439,22 @@ final class MouseEventTap: @unchecked Sendable {
         }
 
         // Replayed short clicks must reach the target without re-arming capture.
-        if event.getIntegerValueField(.eventSourceUserData) == Self.replayEventMarker {
+        let marker = event.getIntegerValueField(.eventSourceUserData)
+        if marker == Self.replayEventMarker || marker == Self.combinationReplayMarker {
             return Unmanaged.passUnretained(event)
+        }
+
+        // Right presses have a single owner at either tap location. An
+        // unclaimed press continues through ordinary drawing arbitration.
+        if type == .rightMouseDown {
+            let canSwallow: Bool? = stateLock.withLock {
+                guard acceptingEvents else { return nil }
+                return !capturedButtons.contains(.right) && !blockedButtonsUntilUp.contains(.right)
+            }
+            guard let canSwallow else { return Unmanaged.passUnretained(event) }
+            if magicMousePress.swallowDown(event, canSwallow: canSwallow) { return nil }
+        } else if type == .rightMouseUp, magicMousePress.swallowUp(event) {
+            return nil
         }
 
         if type == .scrollWheel {
@@ -571,6 +591,9 @@ final class MouseEventTap: @unchecked Sendable {
         includingChordClicks: Bool,
         includingScroll: Bool
     ) -> Bool {
+        if !SMTrackpadPrepareEventSender() {
+            Self.logger.notice("Magic Mouse press sender unavailable; right clicks cannot be attributed")
+        }
         let callback: CGEventTapCallBack = { _, type, event, refcon in
             guard let refcon else { return Unmanaged.passUnretained(event) }
             let context = Unmanaged<CallbackContext>

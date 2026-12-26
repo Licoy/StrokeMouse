@@ -111,6 +111,95 @@ final class TrackpadPressArbiterTests: XCTestCase {
         XCTAssertEqual(arbiter.press(canSwallow: true), .unrelated)
     }
 
+    func testMagicMousePressCountsParkedFingersAndKeepsDeviceIdentity() {
+        for count in 2...4 {
+            let arbiter = TrackpadPressArbiter()
+            let frame = mouseFrame(visible: 1, parked: count - 1)
+            XCTAssertFalse(arbiter.record(frame, sequenceID: 7))
+            arbiter.arm(sequenceID: 7, fingerCounts: [count])
+
+            guard case .click(let click) = arbiter.pressMagicMouse(senderID: 42, canSwallow: true)
+            else { return XCTFail("Expected a \(count)-finger click") }
+            XCTAssertEqual(click.device, .magicMouse)
+            XCTAssertEqual(click.deviceID, 21)
+            XCTAssertEqual(click.sequenceID, 7)
+            XCTAssertEqual(click.fingers, count)
+            XCTAssertEqual(click.centroid.x, CGFloat(count - 1) / 20, accuracy: 1e-9)
+            XCTAssertEqual(click.centroid.y, 0.5)
+            XCTAssertTrue(arbiter.record(mouseFrame(visible: 0, parked: count - 1), sequenceID: 7))
+            XCTAssertEqual(arbiter.pressMagicMouse(senderID: 42, canSwallow: true), .unrelated)
+        }
+    }
+
+    func testOnlyAKnownMatchingMagicMouseSenderMarksTheSequence() {
+        for sender in [nil, 0, 42] as [UInt64?] {
+            let arbiter = TrackpadPressArbiter()
+            let frame = mouseFrame(visible: 2, senderID: sender)
+            _ = arbiter.record(frame, sequenceID: 7)
+            arbiter.arm(sequenceID: 7, fingerCounts: [2])
+
+            XCTAssertEqual(arbiter.press(canSwallow: true), .unrelated)
+            for candidate in [0, 21, 43, 42] as [UInt64] where candidate != sender || candidate == 0 {
+                XCTAssertEqual(arbiter.pressMagicMouse(senderID: candidate, canSwallow: true), .unrelated)
+            }
+            XCTAssertFalse(arbiter.record(mouseFrame(visible: 0, senderID: sender), sequenceID: 7))
+        }
+    }
+
+    func testMagicMousePressDoesNotClaimATrackpadSequence() {
+        let arbiter = TrackpadPressArbiter()
+        _ = arbiter.record(frame(at: 1, points: threePoints()), sequenceID: 1)
+        arbiter.arm(sequenceID: 1, fingerCounts: [3])
+
+        XCTAssertEqual(arbiter.pressMagicMouse(senderID: 42, canSwallow: true), .unrelated)
+        XCTAssertFalse(arbiter.record(frame(at: 1.1, points: [:]), sequenceID: 1))
+    }
+
+    func testUnarmedUnsupportedAndListenOnlyMagicMousePressOnlySuppressTouch() {
+        for fingers in 1...5 {
+            let arbiter = TrackpadPressArbiter()
+            _ = arbiter.record(mouseFrame(visible: fingers), sequenceID: 7)
+            arbiter.arm(sequenceID: 7, fingerCounts: [1, 5])
+            XCTAssertEqual(arbiter.pressMagicMouse(senderID: 42, canSwallow: true), .observed)
+            XCTAssertTrue(arbiter.record(mouseFrame(visible: 0), sequenceID: 7))
+
+            _ = arbiter.record(mouseFrame(visible: fingers), sequenceID: 8)
+            arbiter.arm(sequenceID: 8, fingerCounts: [fingers])
+            XCTAssertEqual(arbiter.pressMagicMouse(senderID: 42, canSwallow: false), .observed)
+            XCTAssertTrue(arbiter.record(mouseFrame(visible: 0), sequenceID: 8))
+        }
+    }
+
+    func testMagicMouseUsesCurrentContactsButNeverTransfersArmingToANewSender() {
+        let arbiter = TrackpadPressArbiter()
+        _ = arbiter.record(mouseFrame(visible: 3), sequenceID: 7)
+        arbiter.arm(sequenceID: 7, fingerCounts: [2])
+        _ = arbiter.record(mouseFrame(visible: 2), sequenceID: 7)
+        guard case .click = arbiter.pressMagicMouse(senderID: 42, canSwallow: true) else {
+            return XCTFail("A finger lifted before the mouse press")
+        }
+        XCTAssertTrue(arbiter.record(mouseFrame(visible: 2, senderID: 43), sequenceID: 7))
+        XCTAssertEqual(arbiter.pressMagicMouse(senderID: 43, canSwallow: true), .unrelated)
+        XCTAssertEqual(arbiter.pressMagicMouse(senderID: 42, canSwallow: true), .unrelated)
+    }
+
+    private func mouseFrame(
+        visible: Int, parked: Int = 0, senderID: UInt64? = 42
+    ) -> TrackpadTouchFrame {
+        func contact(_ id: Int) -> TrackpadTouchContact {
+            TrackpadTouchContact(
+                id: id,
+                phase: id < visible ? .moved : .resting,
+                position: CGPoint(x: CGFloat(id) / 10, y: 0.5)
+            )
+        }
+        return TrackpadTouchFrame(
+            timestamp: 1, contacts: (0..<visible).map(contact),
+            device: .magicMouse, deviceID: 21, senderID: senderID,
+            restingContacts: (visible..<(visible + parked)).map(contact)
+        )
+    }
+
     private func frame(
         at timestamp: TimeInterval,
         points: [Int: CGPoint]
