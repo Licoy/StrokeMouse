@@ -27,6 +27,11 @@ final class PermissionManager {
     private let permissionFlow: PermissionFlowController
     nonisolated(unsafe) private var timer: Timer?
 
+    var authorizationPanelLocaleIdentifier: String? {
+        get { permissionFlow.localeIdentifier }
+        set { permissionFlow.setLocaleIdentifier(newValue) }
+    }
+
     init() {
         permissionFlow = PermissionFlow.makeController(
             configuration: .init(

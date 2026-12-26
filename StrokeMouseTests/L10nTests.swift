@@ -295,6 +295,33 @@ final class L10nTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testAuthorizationPanelFollowsAppLanguageAndReturnToSystem() throws {
+        let suite = "L10nTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        defaults.set("en", forKey: PreferenceKey.language)
+        AppState.applyLocalization(from: defaults)
+        XCTAssertEqual(L10n.string("tab.gestures"), "Gestures")
+
+        let permissions = PermissionManager()
+        AppState.applyLocalization(from: defaults, to: permissions)
+        XCTAssertEqual(permissions.authorizationPanelLocaleIdentifier, "en")
+
+        defaults.set("uk", forKey: PreferenceKey.language)
+        AppState.applyLocalization(from: defaults, to: permissions)
+        XCTAssertEqual(permissions.authorizationPanelLocaleIdentifier, "uk")
+        XCTAssertEqual(L10n.string("tab.gestures"), "Жести")
+
+        defaults.set("system", forKey: PreferenceKey.language)
+        AppState.applyLocalization(from: defaults, to: permissions)
+        XCTAssertEqual(
+            permissions.authorizationPanelLocaleIdentifier,
+            LanguageOverride.system.resolvedCatalogLocale()
+        )
+    }
+
     func testExplicitLanguageOverridesResolveShippedCatalogStrings() {
         let keys = [
             "tab.gestures",

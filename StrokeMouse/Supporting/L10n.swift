@@ -20,10 +20,13 @@ enum L10n {
         }
     }
 
-    static func apply(_ newOverride: LanguageOverride) {
+    /// Returns the resolved catalog language for UI hosted outside the app bundle.
+    @discardableResult
+    static func apply(_ newOverride: LanguageOverride) -> String {
         override = newOverride
         let catalog = newOverride.resolvedCatalogLocale()
         stringsBundle = lprojBundle(preferred: lprojCandidates(for: catalog)) ?? .main
+        return catalog
     }
 
     /// `.lproj` directory names to try for a catalog locale.

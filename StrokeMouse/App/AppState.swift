@@ -61,7 +61,7 @@ final class AppState {
     }
 
     init() {
-        Self.preconfigureLocalization()
+        Self.applyLocalization()
 
         let configStore = ConfigStore()
         let permissionManager = PermissionManager()
@@ -246,10 +246,13 @@ final class AppState {
         )
     }
 
-    private static func preconfigureLocalization() {
-        let raw = UserDefaults.standard.string(forKey: PreferenceKey.language)
-            ?? LanguageOverride.system.rawValue
-        L10n.apply(LanguageOverride(rawValue: raw) ?? .system)
+    static func applyLocalization(
+        from defaults: UserDefaults = .standard,
+        to permissionManager: PermissionManager? = nil
+    ) {
+        let raw = defaults.string(forKey: PreferenceKey.language) ?? LanguageOverride.system.rawValue
+        let catalog = L10n.apply(LanguageOverride(rawValue: raw) ?? .system)
+        permissionManager?.authorizationPanelLocaleIdentifier = catalog
     }
 
     /// When settings closes, restore accessory (hidden Dock) if the user enabled it.
@@ -342,9 +345,7 @@ final class AppState {
 
     /// - Parameter keepSettingsVisible: When true (user toggled language in UI), re-activate settings without remounting the window.
     func applyLanguage(keepSettingsVisible: Bool = false) {
-        let raw = UserDefaults.standard.string(forKey: PreferenceKey.language) ?? LanguageOverride.system.rawValue
-        let override = LanguageOverride(rawValue: raw) ?? .system
-        L10n.apply(override)
+        Self.applyLocalization(to: permissionManager)
         languageEpoch &+= 1
         settingsWindowController?.updateTitleForLocale()
         guard keepSettingsVisible else { return }
