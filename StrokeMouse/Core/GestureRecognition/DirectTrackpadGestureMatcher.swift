@@ -13,18 +13,35 @@ struct DirectTrackpadGestureMatcher {
         snapshot: GestureTargetSnapshot,
         rules: GestureAppRules = .empty
     ) -> DirectTrackpadMatch {
+        match(
+            .trackpad(gesture),
+            profiles: profiles,
+            snapshot: snapshot,
+            rules: rules
+        )
+    }
+
+    /// Matches a trackpad or Magic Mouse gesture with identical scope and
+    /// conflict rules.
+    func match(
+        _ input: GestureInput,
+        profiles: [GestureProfile],
+        snapshot: GestureTargetSnapshot,
+        rules: GestureAppRules = .empty
+    ) -> DirectTrackpadMatch {
+        let inputKind: GestureInputKind
+        switch input {
+        case .trackpad: inputKind = .touchGesture
+        case .magicMouse: inputKind = .magicMouseGesture
+        default: return .none
+        }
         let exact = profiles.filter { profile in
-            guard profile.isEnabled,
-                  case .trackpad(let configured) = profile.input
-            else {
-                return false
-            }
-            return configured == gesture
+            profile.isEnabled && profile.input == input
         }
         let targeted = GestureCandidateSelector.prepare(
             profiles: exact,
             snapshot: snapshot,
-            inputKind: .touchGesture,
+            inputKind: inputKind,
             rules: rules
         )
         // Only the most specific non-empty tier competes; several exact

@@ -3,6 +3,59 @@ import XCTest
 
 @MainActor
 final class ConfigStoreBackupTests: XCTestCase {
+    func testMagicMouseLibraryExportReloadAndBackupUseVersionNine() throws {
+        try withStore { store, url in
+            let other = profile(name: "Plain", points: PathTemplates.up)
+            let magic = GestureProfile(name: "Mouse", input: .magicMouse(.tap(.two, .single)))
+            store.replaceAll([other, magic])
+            XCTAssertNil(store.lastFailure)
+            XCTAssertEqual(ConfigStore(configURL: url).gestures, [other, magic])
+            let package = try store.exportPackage(ids: [magic.id])
+            XCTAssertEqual(try JSONDecoder().decode(GestureConfigFile.self, from: package).version, 9)
+            let plain = try store.exportPackage(ids: [other.id])
+            XCTAssertEqual(try JSONDecoder().decode(GestureConfigFile.self, from: plain).version, 2)
+            let backup = try store.makeBackupGestureFile()
+            XCTAssertEqual(backup.version, 9)
+            store.replaceAll([other])
+            XCTAssertEqual(try store.makeBackupGestureFile().version, 2)
+            let ids = try store.importPackage(from: package)
+            XCTAssertEqual(ids.count, 1)
+            XCTAssertEqual(store.gestures.last?.input, magic.input)
+            try store.replaceFromBackup(backup)
+            XCTAssertEqual(store.gestures, [other, magic])
+        }
+    }
+
+    func testMagicMouseRejectsUnderstatedVersionsAndFuturePackages() throws {
+        try withStore { store, url in
+            let before = try Data(contentsOf: url)
+            let profile = GestureProfile(name: "Mouse", input: .magicMouse(.tipTap(.left)))
+            for version in [2, 3, 4, 5, 6, 7, 8, 10] {
+                let invalid = GestureConfigFile(version: version, gestures: [profile])
+                let data = try JSONEncoder().encode(invalid)
+                XCTAssertThrowsError(try store.importPackage(from: data)) {
+                    XCTAssertEqual($0 as? ConfigStoreFailure, .unsupportedVersion(version))
+                }
+                XCTAssertThrowsError(try store.replaceFromBackup(invalid))
+                XCTAssertThrowsError(try BackupMergePlanner.plan(
+                    local: .empty, backup: invalid,
+                    localSettings: [String: String](), backupSettings: [:]
+                )) {
+                    XCTAssertEqual($0 as? BackupMergePlannerError,
+                                   .unsupportedConfigVersion(side: .backup, version: version))
+                }
+                XCTAssertEqual(try Data(contentsOf: url), before)
+            }
+            let old = GestureConfigFile(version: 8, gestures: [profile])
+            let understated = try JSONEncoder().encode(old)
+            try understated.write(to: url)
+            store.load()
+            XCTAssertEqual(store.lastFailure, .unsupportedVersion(8))
+            XCTAssertTrue(store.requiresRecovery)
+            XCTAssertEqual(try Data(contentsOf: url), understated)
+        }
+    }
+
     func testBackupFilePreservesCompleteLibraryOrderAndIDs() throws {
         try withStore { store, _ in
             let first = profile(name: "First", points: PathTemplates.up)

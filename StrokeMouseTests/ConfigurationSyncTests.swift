@@ -648,6 +648,40 @@ final class ConfigurationSyncTests: XCTestCase {
         )))
     }
 
+    func testMagicMouseGesturesOnlyBackupRequiresFirstRiskConfirmation() async throws {
+        for mode in [SyncRestoreMode.overwrite, .merge(decisions: .init(), defaultDuplicatePolicy: .skip)] {
+            let harness = try makeHarness()
+            defer { harness.cleanup() }
+            let magic = GestureProfile(name: "Mouse", input: .magicMouse(.click(.three, .single)))
+            harness.store.replaceAll([magic])
+            try await connect(harness.sync, automatic: false, scope: .gesturesOnly)
+            assertSuccess(await harness.sync.handle(.backupNow))
+            let latest = await harness.remote.latestID()
+            let backupID = try XCTUnwrap(latest)
+            let local = GestureProfile(name: "Local", pattern: .freePath(PathTemplates.up))
+            harness.store.replaceAll([local])
+            assertSuccess(await harness.sync.handle(.preview(backupID, nil)))
+            XCTAssertEqual(harness.sync.history.preview?.containsExperimentalTrackpadGestures, true)
+
+            var request = RestoreRequest(
+                backupID: backupID, mode: mode, confirmsScriptRisk: true,
+                confirmsExperimentalTrackpadRisk: false
+            )
+            assertFailure(await harness.sync.handle(.restore(request)))
+            XCTAssertEqual(harness.store.gestures, [local])
+            XCTAssertFalse(harness.defaults.bool(forKey: PreferenceKey.acceptedExperimentalTrackpadRisk))
+
+            request.confirmsExperimentalTrackpadRisk = true
+            assertSuccess(await harness.sync.handle(.restore(request)))
+            XCTAssertTrue(harness.defaults.bool(forKey: PreferenceKey.acceptedExperimentalTrackpadRisk))
+            XCTAssertEqual(try harness.store.makeBackupGestureFile().version, 9)
+            switch mode {
+            case .overwrite: XCTAssertEqual(harness.store.gestures, [magic])
+            case .merge: XCTAssertEqual(harness.store.gestures, [local, magic])
+            }
+        }
+    }
+
     func testAllConfigurationRestoreRequiresExperimentalTrackpadConfirmation() async throws {
         let harness = try makeHarness()
         defer { harness.cleanup() }

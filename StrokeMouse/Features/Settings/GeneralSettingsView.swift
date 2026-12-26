@@ -440,7 +440,7 @@ struct GeneralSettingsView: View {
             set: { enabled in
                 if enabled {
                     let hasEnabledTrackpad = appState.configStore.gestures.contains {
-                        guard $0.isEnabled, case .trackpad = $0.input else {
+                        guard $0.isEnabled, $0.input.isTouchSurfaceGesture else {
                             return false
                         }
                         return true

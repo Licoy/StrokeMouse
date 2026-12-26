@@ -81,10 +81,8 @@ final class ConfigurationRestoreEngine {
             },
             privilegedGestureNames: privilegedGestureNames,
             containsExperimentalTrackpadGestures:
-                decoded.payload.gestures.gestures.contains {
-                    if case .trackpad = $0.input { return true }
-                    return false
-                } || decoded.payload.settings?.directTrackpadEnabled == true
+                decoded.payload.gestures.gestures.contains { $0.input.isTouchSurfaceGesture }
+                    || decoded.payload.settings?.directTrackpadEnabled == true
         )
         return PreparedConfigurationRestore(
             backupID: backupID,
