@@ -102,6 +102,7 @@
 		6CDAF943E2123FC84E14B7C4 /* MacGestureTargetSystemClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE47074C0E261E1F10A2170 /* MacGestureTargetSystemClient.swift */; };
 		6D1F01F353DD34C2D2DED17C /* PathSimplifierTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2ED089878497180E5171D33 /* PathSimplifierTests.swift */; };
 		6D5D2C145FF2F587BCF8EC43 /* ElasticPathMatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C69CB7556D3DC315FF839EA /* ElasticPathMatcherTests.swift */; };
+		6E71F9FE4BC6119063F0C572 /* MagicMouseGestureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287B32E54FA452C074FDEA46 /* MagicMouseGestureTests.swift */; };
 		6F0B8352B56C785773AA80C0 /* ModifierEventTapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42979BFAA5B73F8ECAA3E66C /* ModifierEventTapTests.swift */; };
 		721E85E7E8A4D3AD7F178E9E /* UpdaterService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64B56AF8C2C5E7BC4C3E908D /* UpdaterService.swift */; };
 		73AE2FC07F0098992281BDF3 /* GesturePreviewGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 602385BB4F214193DE32572E /* GesturePreviewGeometry.swift */; };
@@ -257,6 +258,7 @@
 		249C465431E1A6F3C1351F66 /* MouseMovementConflictTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MouseMovementConflictTests.swift; sourceTree = "<group>"; };
 		25134511E8B55B7DF1912C90 /* ConfigurationSyncModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationSyncModels.swift; sourceTree = "<group>"; };
 		25FA7DC69885156510824007 /* ScrollEventClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollEventClassifier.swift; sourceTree = "<group>"; };
+		287B32E54FA452C074FDEA46 /* MagicMouseGestureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MagicMouseGestureTests.swift; sourceTree = "<group>"; };
 		2970E7F8389A613DA1D33EBD /* ScrollEventTapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollEventTapTests.swift; sourceTree = "<group>"; };
 		2997615DB065E884F3C9FC6E /* MediaActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaActions.swift; sourceTree = "<group>"; };
 		2A35DC04E6F7120A91CB8625 /* ConfigurationSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationSyncTests.swift; sourceTree = "<group>"; };
@@ -735,6 +737,7 @@
 				EABCF9846F2A55A71FB2EA46 /* LiveGestureViabilityTests.swift */,
 				6C02329CC00072591D2164DF /* MacGestureTargetCapturerTests.swift */,
 				D02E0262B69734FCAEC89EA3 /* MagicMouseFrameSegmenterTests.swift */,
+				287B32E54FA452C074FDEA46 /* MagicMouseGestureTests.swift */,
 				99BAFE67771F2E586BADAAAA /* MagicMouseRecognitionTests.swift */,
 				68B32901C6B13D65143B765E /* MenuBarVisibilityTests.swift */,
 				42979BFAA5B73F8ECAA3E66C /* ModifierEventTapTests.swift */,
@@ -1021,6 +1024,7 @@
 				EDC6CE2184ACAFB0EC2892FE /* LiveGestureViabilityTests.swift in Sources */,
 				2FF089947D2215AE5A3E10E0 /* MacGestureTargetCapturerTests.swift in Sources */,
 				9464962684F0FA0AAAF9EABA /* MagicMouseFrameSegmenterTests.swift in Sources */,
+				6E71F9FE4BC6119063F0C572 /* MagicMouseGestureTests.swift in Sources */,
 				80D0EFEB8E9CE831617DC48E /* MagicMouseRecognitionTests.swift in Sources */,
 				EF31D3BCE08169B638F9A3D9 /* MenuBarVisibilityTests.swift in Sources */,
 				6F0B8352B56C785773AA80C0 /* ModifierEventTapTests.swift in Sources */,

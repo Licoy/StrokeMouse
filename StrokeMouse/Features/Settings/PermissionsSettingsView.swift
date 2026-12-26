@@ -184,7 +184,7 @@ struct PermissionsSettingsView: View {
                forKey: PreferenceKey.acceptedExperimentalTrackpadRisk
            ),
            appState.configStore.gestures.contains(where: {
-               guard $0.isEnabled, case .trackpad = $0.input else {
+               guard $0.isEnabled, $0.input.isTouchSurfaceGesture else {
                    return false
                }
                return true
@@ -217,7 +217,9 @@ struct PermissionsSettingsView: View {
             return L10n.string("permissions.channel.stopped")
         case .listening:
             return L10n.string("permissions.channel.listening")
-        case .failed(let failure):
+        case .waitingForDevices:
+            return L10n.string("permissions.failure.multitouchWaiting")
+        case .degraded(let failure), .failed(let failure):
             return L10n.string(failure.displayKey)
         }
     }
@@ -227,8 +229,8 @@ struct PermissionsSettingsView: View {
     ) -> String {
         switch status {
         case .listening: return "checkmark.circle.fill"
-        case .failed: return "exclamationmark.triangle.fill"
-        case .notRequested, .stopped: return "pause.circle"
+        case .degraded, .failed: return "exclamationmark.triangle.fill"
+        case .notRequested, .stopped, .waitingForDevices: return "pause.circle"
         }
     }
 
@@ -237,8 +239,8 @@ struct PermissionsSettingsView: View {
     ) -> Color {
         switch status {
         case .listening: return .green
-        case .failed: return .orange
-        case .notRequested, .stopped: return .secondary
+        case .degraded, .failed: return .orange
+        case .notRequested, .stopped, .waitingForDevices: return .secondary
         }
     }
 }
@@ -256,6 +258,10 @@ private extension GestureInputFailure {
             return "permissions.failure.multitouchFramework"
         case .multitouchSymbolMissing:
             return "permissions.failure.multitouchSymbol"
+        case .magicMouseSender:
+            return "permissions.failure.magicMouseSender"
+        case .multitouchPartial:
+            return "permissions.failure.multitouchPartial"
         case .multitouchDeviceUnavailable:
             return "permissions.failure.multitouchDevice"
         case .multitouchInvalidDimensions:

@@ -8,6 +8,7 @@ enum GestureInputCategory: String, CaseIterable, Identifiable {
     case mouseButton
     case mouseCombination
     case trackpad
+    case magicMouse
 
     var id: String { rawValue }
     var titleKey: String { "gestures.inputFilter.\(rawValue)" }
@@ -20,6 +21,7 @@ extension GestureInput {
         case .trackpad: return .trackpad
         case .mouseButton: return .mouseButton
         case .mouseCombination: return .mouseCombination
+        case .magicMouse: return .magicMouse
         }
     }
 
@@ -54,6 +56,8 @@ extension GestureInput {
             return gesture.displaySummary
         case .mouseCombination(let gesture):
             return gesture.displaySummary
+        case .magicMouse(let gesture):
+            return gesture.displaySummary
         case .mouseButton(let gesture):
             if let key = gesture.modifier {
                 return String(
@@ -84,6 +88,59 @@ extension GestureInput {
             return "button.programmable"
         case .mouseCombination:
             return "computermouse.fill"
+        case .magicMouse(let gesture):
+            return gesture.systemImage
+        }
+    }
+}
+
+extension MagicMouseGesture {
+    var displaySummary: String {
+        let detail: String
+        switch self {
+        case .tap(_, let count):
+            detail = L10n.string("trackpad.tap.\(count.rawValue)")
+        case .click(_, let count):
+            detail = L10n.string("trackpad.click.\(count.rawValue)")
+        case .swipe(_, let direction):
+            detail = L10n.string("trackpad.swipe.\(direction.rawValue)")
+        case .pinch(let direction):
+            detail = L10n.string("trackpad.pinch.\(direction.rawValue)")
+        case .tipTap(let side):
+            return L10n.string("magicMouse.tipTap.\(side.rawValue)")
+        }
+        return String(
+            format: L10n.string("trackpad.gesture.summary"),
+            locale: L10n.locale,
+            fingerCount,
+            detail
+        )
+    }
+
+    var systemImage: String {
+        switch self {
+        case .tap: return "hand.tap"
+        case .click: return "cursorarrow.click"
+        case .swipe(_, .up): return "arrow.up"
+        case .swipe(_, .down): return "arrow.down"
+        case .swipe(_, .left): return "arrow.left"
+        case .swipe(_, .right): return "arrow.right"
+        case .pinch(.inward): return "arrow.down.right.and.arrow.up.left"
+        case .pinch(.outward): return "arrow.up.left.and.arrow.down.right"
+        case .tipTap: return "hand.point.up"
+        }
+    }
+
+    /// Localization key of the note naming the macOS Mouse gesture that
+    /// fires at the same time; nil when nothing conflicts.
+    var systemConflictHintKey: String? {
+        switch self {
+        case .swipe(.two, .left), .swipe(.two, .right):
+            return "editor.magicMouse.conflict.swipe"
+        case .tap(.two, .double):
+            return "editor.magicMouse.conflict.doubleTap"
+        default:
+            return nil
         }
     }
 }
