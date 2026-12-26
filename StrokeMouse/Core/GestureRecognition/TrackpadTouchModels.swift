@@ -24,7 +24,7 @@ struct TrackpadTouchContact: Equatable, Sendable {
     let position: CGPoint
 }
 
-enum MultitouchDeviceKind: Equatable, Sendable {
+enum MultitouchDeviceKind: Hashable, Sendable {
     case trackpad
     case magicMouse
 }
@@ -136,4 +136,31 @@ struct TrackpadRecognitionPolicy: Equatable, Sendable {
     var dominanceRatio: CGFloat = 1.30
     var maximumTranslationResidual: CGFloat = 0.45
     var maximumSimilarityResidual: CGFloat = 0.30
+    var sessionFingerRange = 2...5
+    var lockFingerRange = 2...5
+    var tapFingerRange = 3...5
+    var swipeFingerRange = 3...5
+    var transformFingerRange = 2...5
+    var allowsRotation = true
+
+    /// A single moving finger may be the first of a pair. Only the TipTap
+    /// matcher can use a single tap with a finger resting beside it.
+    static let magicMouse: Self = {
+        var policy = Self()
+        policy.sessionFingerRange = 1...4
+        policy.lockFingerRange = 2...4
+        policy.tapFingerRange = 1...4
+        policy.swipeFingerRange = 2...4
+        policy.transformFingerRange = 2...2
+        policy.allowsRotation = false
+        policy.maximumLandingSpread = 0.16
+        policy.formingTimeout = 0.25
+        // Allow the last finger to land before the set has to stabilize.
+        policy.stableContactDuration = 0.09
+        policy.groupedReleaseDuration = 0.15
+        policy.maximumTapDuration = 0.40
+        policy.maximumTapTravel = 0.04
+        policy.minimumSwipeDistance = 0.10
+        return policy
+    }()
 }
