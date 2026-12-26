@@ -3,8 +3,7 @@ import CoreGraphics
 import Foundation
 import OSLog
 
-/// Left-button tap that lets a physical multi-finger trackpad press become a
-/// Touch Gesture.
+/// Left-button tap for physical trackpad and Magic Mouse presses.
 ///
 /// - Only left down/up enter the mask; `leftMouseDragged` and all other
 ///   movement stay outside so cursor delivery never waits on this process.
@@ -46,6 +45,7 @@ final class TrackpadClickEventTap: @unchecked Sendable {
     /// Mode of the installed tap; nil keeps the `handle` seam usable in tests.
     private var installedInterceptsStorage: Bool?
     private var onPressStorage: ((Bool) -> PressDecision)?
+    let magicMousePress: MagicMousePressFilter
     /// A swallowed left down still owes its up to this tap.
     private var swallowsUp = false
     /// True until `stop`, so `handle` can be tested before a tap exists.
@@ -77,6 +77,12 @@ final class TrackpadClickEventTap: @unchecked Sendable {
 
     var isActive: Bool {
         controlQueue.sync { isRunning }
+    }
+
+    init(senderIDProvider: @escaping MagicMousePressFilter.SenderIDProvider = {
+        SMTrackpadEventSenderID($0)
+    }) {
+        magicMousePress = MagicMousePressFilter(senderIDProvider: senderIDProvider)
     }
 
     func start() -> Bool {
@@ -135,6 +141,7 @@ final class TrackpadClickEventTap: @unchecked Sendable {
 
     func stop() {
         controlQueue.sync {
+            defer { magicMousePress.reset() }
             guard isRunning || runLoop != nil || thread != nil else { return }
             stateLock.withLock {
                 acceptingEvents = false
@@ -179,9 +186,8 @@ final class TrackpadClickEventTap: @unchecked Sendable {
             }
             return Unmanaged.passUnretained(event)
         }
-        if event.getIntegerValueField(.eventSourceUserData)
-            == MouseEventTap.replayEventMarker
-        {
+        let marker = event.getIntegerValueField(.eventSourceUserData)
+        if marker == MouseEventTap.replayEventMarker || marker == MouseEventTap.combinationReplayMarker {
             return Unmanaged.passUnretained(event)
         }
 
@@ -201,6 +207,9 @@ final class TrackpadClickEventTap: @unchecked Sendable {
             guard let captured else {
                 return Unmanaged.passUnretained(event)
             }
+            if magicMousePress.swallowDown(event, canSwallow: captured.canSwallow) {
+                return nil
+            }
             let decision = captured.onPress?(captured.canSwallow)
                 ?? .passThrough
             guard captured.canSwallow, decision == .swallow else {
@@ -213,6 +222,7 @@ final class TrackpadClickEventTap: @unchecked Sendable {
             }
             return swallowed ? nil : Unmanaged.passUnretained(event)
         case .leftMouseUp:
+            if magicMousePress.swallowUp(event) { return nil }
             let swallowed = stateLock.withLock {
                 defer { swallowsUp = false }
                 return acceptingEvents && swallowsUp
@@ -230,6 +240,9 @@ final class TrackpadClickEventTap: @unchecked Sendable {
     }
 
     private func installTapOnCurrentRunLoop(interceptsPresses: Bool) -> Bool {
+        if !SMTrackpadPrepareEventSender() {
+            Self.logger.notice("Magic Mouse press sender unavailable; left clicks cannot be attributed")
+        }
         let callback: CGEventTapCallBack = { _, type, event, refcon in
             guard let refcon else { return Unmanaged.passUnretained(event) }
             let context = Unmanaged<CallbackContext>
@@ -299,5 +312,92 @@ final class TrackpadClickEventTap: @unchecked Sendable {
         self.threadExitSemaphore = nil
         thread = nil
         return true
+    }
+}
+
+/// One instance per physical button, independent of the order and layer of
+/// the two taps. The runtime shares its press arbiter, never the owed up.
+final class MagicMousePressFilter: @unchecked Sendable {
+    typealias SenderIDProvider = @Sendable (CGEvent) -> UInt64
+    typealias Handler = (_ senderID: UInt64, _ canSwallow: Bool) -> TrackpadClickEventTap.PressDecision
+
+    private let senderIDProvider: SenderIDProvider
+    private let lock = NSLock()
+    private var pressHandler: Handler?
+    private var releaseHandler: (() -> Void)?
+    private var pending: Set<UInt64> = []
+    private var previousDevices: Set<UInt64> = []
+
+    init(senderIDProvider: @escaping SenderIDProvider = { SMTrackpadEventSenderID($0) }) {
+        self.senderIDProvider = senderIDProvider
+    }
+
+    /// Synchronous arbitration under this lock. Do not reenter the filter.
+    /// Unknown senders are never offered.
+    /// A listen-only tap may observe the press but cannot own its release.
+    var onPress: Handler? {
+        get { lock.withLock { pressHandler } }
+        set { lock.withLock { pressHandler = newValue } }
+    }
+
+    /// Schedule deferred channel changes after the pair is drained. Explicit
+    /// shutdown instead calls reset and needs no reconciliation.
+    var onRelease: (() -> Void)? {
+        get { lock.withLock { releaseHandler } }
+        set { lock.withLock { releaseHandler = newValue } }
+    }
+
+    var hasPendingRelease: Bool {
+        lock.withLock { !pending.isEmpty }
+    }
+
+    func swallowDown(_ event: CGEvent, canSwallow: Bool) -> Bool {
+        let result: (swallow: Bool, release: (() -> Void)?) = lock.withLock {
+            guard pressHandler != nil || !pending.isEmpty || !previousDevices.isEmpty
+            else { return (false, nil) }
+            let senderID = senderIDProvider(event)
+            guard senderID != 0 else { return (false, nil) }
+            previousDevices.remove(senderID)
+            if pressHandler?(senderID, canSwallow) == .swallow, canSwallow {
+                pending.insert(senderID)
+                return (true, nil)
+            }
+            // A fresh down supersedes a lost release only for its own sender.
+            let drained = pending.remove(senderID) != nil && pending.isEmpty
+            return (false, drained ? releaseHandler : nil)
+        }
+        result.release?()
+        return result.swallow
+    }
+
+    func swallowUp(_ event: CGEvent) -> Bool {
+        let result: (swallow: Bool, release: (() -> Void)?) = lock.withLock {
+            guard !pending.isEmpty || !previousDevices.isEmpty else { return (false, nil) }
+            let senderID = senderIDProvider(event)
+            guard senderID != 0 else { return (false, nil) }
+            if previousDevices.remove(senderID) != nil { return (true, nil) }
+            guard pending.remove(senderID) != nil else { return (false, nil) }
+            return (true, pending.isEmpty ? releaseHandler : nil)
+        }
+        result.release?()
+        return result.swallow
+    }
+
+    /// A disconnected sender may never send an up. Unblock reconfiguration,
+    /// retaining just one previous topology to pair releases still in flight.
+    func devicesChanged() {
+        let release = lock.withLock {
+            previousDevices = pending
+            pending.removeAll()
+            return previousDevices.isEmpty ? nil : releaseHandler
+        }
+        release?()
+    }
+
+    func reset() {
+        lock.withLock {
+            pending.removeAll()
+            previousDevices.removeAll()
+        }
     }
 }
