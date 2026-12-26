@@ -39,19 +39,20 @@ Custom mouse and trackpad gestures for macOS. Draw a stroke while holding a mous
 - **Mouse button mappings**: a single click on a side or middle button runs an action directly (e.g. back side button → ⌘[), no drawing needed, and can require one held modifier (e.g. only ⌘ + back side button); when the same button also draws gestures, a press under the minimum stroke distance counts as a click and a longer one as a drawing, so nothing fires twice; global / per-app scopes apply, and apps without a mapping keep the button's native behavior
 - **Trackpad Draw**: hold exactly one of Fn / Control / Option / Shift / Command (Fn by default) and move the pointer; pressing an additional supported modifier cancels that recognition attempt
 - **Experimental Touch Gestures**: the built-in trackpad supports 40 gesture classes—three- to five-finger taps, double taps, clicks, double clicks, and four-way swipes, plus two- to five-finger pinches, spreads, and clockwise / counterclockwise rotations
-- **Touch Gestures master switch**: disable Touch Gestures without deleting configured gestures; private-backend failures degrade only the trackpad channel, leaving mouse and Trackpad Draw available
+- **Touch Gestures master switch**: disable Touch Gestures without deleting configured gestures; private-backend failures affect only the touch channel, leaving mouse and Trackpad Draw available
+- **Magic Mouse Gestures** share the experimental Touch Gestures switch. Choose from 28 gestures, including two-finger swipes and left or right TipTap.
 - **Scroll enhancement**: reverse the mouse wheel and the trackpad / Magic Mouse independently on each axis, and optionally smooth notched wheel scrolling (gentle / standard / responsive, or custom speed, duration, and acceleration). Exclusions match the frontmost app. These settings stay on this Mac and are not part of backup sync. Other scroll utilities can double-process events; apps that only read whole-line ticks (some games, VMs, remote desktops) should be excluded
 - **Per-gesture target**: choose the frontmost app or the app under the pointer at trigger-down; when a regular window exists, its exact window is frozen too, and app-scope checks and target-aware actions always reuse that target
 - **Free-path recognition**: record 1–5 samples per gesture (3 recommended), with the best-matching sample winning; elastic arc-length alignment that compares stroke direction first and position second, so curves, wobble and small end hooks are tolerated while reversed, mirrored, truncated or clearly extended strokes are rejected; live stroke HUD while holding the trigger that names the gesture releasing would run
 - **App scope**: global, or pick apps by icon from installed applications (search / browse `.app`)
 - **Actions**: system commands (Mission Control, Application Windows, previous / next Space, with customizable system shortcut bindings), shortcuts (including Fn/Globe alone or combined with other keys, optionally followed by more keys pressed in order, e.g. ⌘V then Return), open app (icon picker), URL, media keys, window actions, Shell / AppleScript (syntax-highlighted editor; AppleScript presets such as sleep, lock screen, empty trash, plus custom)
-- **Polish**: UI in English, Simplified Chinese, Traditional Chinese, Korean, Japanese, Russian, and French (or follow the system language), light/dark appearance (system or forced), launch at login, hide Dock / menu bar icon, Sparkle in-app updates (falls back to GitHub Releases on failure)
+- **Polish**: UI in English, Simplified Chinese, Traditional Chinese, Korean, Japanese, Russian, French, and Ukrainian (or follow the system language), light/dark appearance (system or forced), launch at login, hide Dock / menu bar icon, Sparkle in-app updates (falls back to GitHub Releases on failure)
 
 ## Requirements
 
 - macOS 14 Sonoma or later
 - Xcode 16+ (for development builds)
-- A mouse or trackpad can be used for drawn gestures; direct multi-touch primarily targets built-in Mac trackpads
+- A mouse or trackpad works for drawn gestures. For multi-touch gestures, use a built-in Mac trackpad or a Magic Mouse.
 - External Magic Trackpad support is best effort and may vary by model or macOS release
 
 ## Installation
@@ -90,11 +91,11 @@ On first launch or **Settings → Permissions**, use in-app **Guide Me**: open S
 
 ### Experimental Touch Gestures
 
-Touch Gestures load Apple's undocumented `MultitouchSupport` at runtime through `dlopen` / `dlsym`; the private framework is not statically linked. It may stop working after a macOS update. A missing framework, symbol, device, or startup failure is shown as a trackpad-channel failure while mouse and Trackpad Draw continue to work—there is no simulated fallback or silent retry.
+Touch Gestures load Apple’s undocumented `MultitouchSupport` at runtime through `dlopen` / `dlsym` without linking it statically. It may stop working after a macOS update. The Permissions page reports when the app is waiting for a device, some devices are unavailable, or a missing framework, missing symbol or startup failure prevents tracking. Mouse gestures and Trackpad Draw remain available. StrokeMouse does not simulate input or silently retry.
 
 StrokeMouse does not intercept native trackpad gestures, so a macOS system gesture may occur alongside the bound action. The one exception is Click: pressing the trackpad with a finger count that has a Click gesture hands that click to the gesture, and applications no longer receive it. A touch sequence that physically pressed the trackpad is never recognized as a tap or swipe. Raw touch trajectories are neither stored nor logged. The first attempt to enable, save, or import enabled Touch Gesture profiles shows an experimental-risk confirmation. The master switch can later pause Touch Gestures without deleting those profiles.
 
-The 40 supported Touch Gesture classes are:
+The trackpad supports these 40 touch gestures.
 
 | Family | Fingers | Variants | Count |
 |--------|---------|----------|-------|
@@ -105,7 +106,15 @@ The 40 supported Touch Gesture classes are:
 | Rotate | Two / three / four / five | Counterclockwise, clockwise | 8 |
 | **Total** |  |  | **40** |
 
-The first release does not support two-finger taps / swipes, modifier combinations, specific finger identities, continuously repeated actions, or user-adjustable recognition thresholds.
+On the trackpad, StrokeMouse does not support two-finger taps / swipes, modifier combinations, specific finger identities, continuously repeated actions, or user-adjustable recognition thresholds.
+
+### Magic Mouse Gestures
+
+The 28 gestures include taps and double taps (6), clicks and double clicks (6), and four-way swipes (12) with two to four fingers, plus two-finger pinches and spreads (2) and left and right TipTap (2). For TipTap, rest one finger on the surface and tap once to its left or right with another finger.
+
+Resting fingers are excluded from taps and swipes but count toward a physical click. StrokeMouse intercepts a left or right click only when it can confirm the click came from the Magic Mouse and the two to four fingers touching it match a configured click gesture. Single-finger clicks and clicks from an unknown source follow the usual mouse rules, including drawing, button mappings and combinations.
+
+macOS gestures can still run. If they conflict with your bindings, open **System Settings → Mouse** and turn off the conflicting gestures, such as “Swipe between pages”, “Swipe between full-screen apps” or the two-finger double tap for Mission Control.
 
 ## Build & run
 
@@ -199,7 +208,7 @@ Path:
 
 Day to day, multi-select under **Settings → Gestures** to export / import JSON packages. For a full-library backup, copy the file above or edit by hand (keep the structure valid). Settings can **Reveal in Finder**.
 
-Libraries, exports, and backups containing a screen-edge **Right-button gesture** use gesture format **v7**. Otherwise, **Open URL → Use Selected Text** requires **v6**, Maximize Window **v5**, system actions and drag-to-scroll **v4**, Fn shortcuts **v3**, and other libraries use **v2**. Earlier formats remain readable, but older app versions cannot read newer formats.
+Libraries, exports and backups use the highest format required by their gestures. Magic Mouse bindings require **v9**, custom window actions and extended layouts require **v8**, and a screen-edge **Right-button gesture** requires **v7**. Otherwise, **Open URL → Use Selected Text** requires **v6**, Maximize Window **v5**, system actions and drag-to-scroll **v4**, Fn shortcuts **v3**, and other libraries use **v2**. Earlier formats remain readable, but older app versions cannot read newer formats.
 
 ## Tech stack
 

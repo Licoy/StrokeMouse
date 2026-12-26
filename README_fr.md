@@ -40,18 +40,19 @@ Outil de personnalisation des gestes souris et trackpad pour macOS. Dessinez une
 - **Dessin trackpad** : maintenez exactement une touche parmi Fn / Control / Option / Shift / Command (Fn par défaut) et déplacez le pointeur ; une autre touche prise en charge annule cette reconnaissance
 - **Gestes tactiles expérimentaux** : le trackpad intégré prend en charge 40 classes — tapotements, double tapotements, clics et double clics à trois à cinq doigts, balayages dans quatre directions, ainsi que pincements / écartements et rotations horaire / antihoraire à deux à cinq doigts
 - **Interrupteur général des gestes tactiles** : désactivez le canal tactile sans supprimer les gestes configurés ; une panne du backend privé ne dégrade que le canal tactile, le dessin souris et trackpad reste disponible
+- **Gestes Magic Mouse** — l’interrupteur général des gestes tactiles expérimentaux commande aussi les 28 gestes de la Magic Mouse, dont le balayage à deux doigts et le TipTap à gauche ou à droite.
 - **Défilement amélioré** : inversez séparément la molette et le trackpad / Magic Mouse sur chaque axe, et lissez éventuellement la molette crantée (doux / standard / réactif, ou vitesse, durée et accélération personnalisées). Les exclusions suivent l’app au premier plan. Ces réglages restent sur ce Mac et ne font pas partie de la synchro de sauvegarde. Un autre outil de défilement peut traiter les événements deux fois ; les apps qui ne lisent que des pas entiers (certains jeux, VM, bureaux distants) doivent être exclues
 - **Cible propre à chaque geste** : choisissez l’app au premier plan ou l’app sous le pointeur au moment de l’appui sur le déclencheur ; s’il existe une fenêtre normale, elle est aussi figée, et les contrôles de portée ainsi que les actions liées à la cible réutilisent toujours cette cible
 - **Reconnaissance de trajectoire libre** : enregistrez 1 à 5 échantillons par geste (3 recommandés), le meilleur score étant retenu ; alignement élastique le long de l’arc qui compare d’abord la direction du tracé puis sa position, afin de tolérer courbes, tremblements et petits crochets aux extrémités tout en refusant les tracés inversés, en miroir, tronqués ou nettement prolongés ; seuil de correspondance global réglable dans Général, HUD de trajectoire en direct tant que le déclencheur est maintenu, avec le geste qui serait exécuté au relâchement
 - **Portée App** : globale, ou ajout par icône parmi les applications installées (recherche / parcours de `.app`)
 - **Actions variées** : commandes système (Mission Control, Fenêtres de l’application, Espace précédent / suivant, avec raccourcis système personnalisables), raccourcis (y compris Fn/Globe seul ou combiné à d’autres touches, éventuellement suivis d’autres touches dans l’ordre, p. ex. ⌘V puis Retour), ouvrir / basculer une App, URL, touches média, actions de fenêtre, Shell / AppleScript (éditeur avec coloration syntaxique ; AppleScript inclut sommeil, verrouillage de l’écran, vider la Corbeille, plus du personnalisé)
-- **Confort** : interface en anglais, chinois simplifié, chinois traditionnel, coréen, japonais, russe et français (ou langue du système), apparence claire / sombre (système ou forcée), ouverture à l’ouverture de session, masquage du Dock / de l’icône de menu, mises à jour Sparkle dans l’app (repli vers GitHub Releases en cas d’échec)
+- **Confort** : interface en anglais, chinois simplifié, chinois traditionnel, coréen, japonais, russe, français et ukrainien (ou langue du système), apparence claire / sombre (système ou forcée), ouverture à l’ouverture de session, masquage du Dock / de l’icône de menu, mises à jour Sparkle dans l’app (repli vers GitHub Releases en cas d’échec)
 
 ## Configuration requise
 
 - macOS 14 Sonoma ou ultérieur
 - Xcode 16+ (pour les builds de développement)
-- Une souris ou un trackpad suffit pour les gestes dessinés ; le multitouch direct vise surtout le trackpad intégré des Mac
+- Utilisez une souris ou un trackpad pour dessiner des gestes, et le trackpad intégré du Mac ou une Magic Mouse pour les gestes tactiles.
 - Le Magic Trackpad externe est pris en charge au mieux, selon le modèle et la version de macOS
 
 ## Installation
@@ -90,11 +91,11 @@ Au premier lancement ou dans **Réglages → Autorisations**, utilisez le **guid
 
 ### Gestes tactiles expérimentaux
 
-Les gestes tactiles chargent le `MultitouchSupport` non documenté d’Apple à l’exécution via `dlopen` / `dlsym` ; ce framework privé n’est pas lié statiquement. Il peut cesser de fonctionner après une mise à jour de macOS. Un framework, un symbole ou un appareil manquant, ou un échec de démarrage de l’appareil, s’affiche comme une panne du canal tactile ; le dessin souris et trackpad continue, sans repli simulé ni nouvelle tentative silencieuse.
+Pour les gestes tactiles, StrokeMouse charge le framework privé `MultitouchSupport` d’Apple à l’exécution via `dlopen` / `dlsym`, sans liaison statique. Il peut cesser de fonctionner après une mise à jour de macOS. La page des autorisations indique si l’app attend la connexion d’un appareil, si certains appareils sont indisponibles ou si le canal tactile a échoué à cause d’un framework ou d’un symbole manquant ou d’une erreur de démarrage. Le dessin à la souris et au trackpad reste disponible, sans simulation ni nouvelle tentative silencieuse.
 
 StrokeMouse n’intercepte pas les gestes natifs du trackpad, un geste système peut donc se produire en même temps que l’action liée. Seule exception : le clic. Appuyer sur le trackpad avec un nombre de doigts associé à un geste de clic confie ce clic au geste, et les applications ne le reçoivent plus. Une séquence tactile pendant laquelle le trackpad a été enfoncé n’est jamais reconnue comme tapotement ou balayage. Les trajectoires tactiles brutes ne sont ni stockées ni journalisées. La première sauvegarde, activation ou importation de profils de gestes tactiles activés affiche une confirmation de risque expérimental. L’interrupteur général peut ensuite mettre les gestes tactiles en pause sans supprimer les profils.
 
-Les 40 classes de gestes tactiles prises en charge :
+Le trackpad prend en charge les 40 gestes tactiles suivants.
 
 | Famille | Doigts | Variantes | Nombre |
 |---------|--------|-----------|--------|
@@ -105,7 +106,15 @@ Les 40 classes de gestes tactiles prises en charge :
 | Rotation | deux / trois / quatre / cinq | antihoraire, horaire | 8 |
 | **Total** |  |  | **40** |
 
-La première version ne prend pas en charge les tapotements / balayages à deux doigts, les combinaisons de modificateur, l’identité d’un doigt précis, les actions répétées en continu ni les seuils de reconnaissance réglables par l’utilisateur.
+Sur le trackpad, StrokeMouse ne prend pas en charge les tapotements / balayages à deux doigts, les combinaisons de modificateur, l’identité d’un doigt précis, les actions répétées en continu ni les seuils de reconnaissance réglables par l’utilisateur.
+
+### Gestes Magic Mouse
+
+Les 28 gestes comprennent les tapotements simples et doubles (6), les clics simples et doubles (6) et les balayages dans quatre directions (12) à deux, trois ou quatre doigts, ainsi que le pincement et l’écartement à deux doigts (2) et le TipTap à gauche ou à droite (2). Pour un TipTap, gardez un doigt posé sur la souris et tapotez une fois à sa gauche ou à sa droite avec un autre doigt.
+
+Les doigts déjà posés et immobiles ne comptent pas pour les tapotements et les balayages. Un clic physique tient compte de tous les doigts présents au moment de l’appui. StrokeMouse intercepte un clic gauche ou droit uniquement si la Magic Mouse est identifiée comme source et si le nombre de doigts (deux à quatre) correspond à un geste de clic configuré. Pour les clics à un doigt ou de source inconnue, les règles habituelles de dessin, d’affectation des boutons et de combinaisons de souris restent en vigueur.
+
+Les gestes de macOS peuvent se déclencher en même temps. En cas de conflit, ouvrez **Réglages Système → Souris** et désactivez le geste concerné, par exemple « Balayer entre les pages », « Balayer entre les apps en plein écran » ou Mission Control (double toucher à deux doigts).
 
 ## Compilation et exécution
 
@@ -193,7 +202,7 @@ Chemin :
 
 Au quotidien, sélectionnez plusieurs éléments dans **Réglages → Gestes** pour exporter / importer des paquets JSON. Pour une sauvegarde complète, copiez le fichier ci-dessus ou éditez-le à la main (la structure doit rester valide). Les réglages peuvent **Afficher dans le Finder**.
 
-Les bibliothèques, paquets exportés et sauvegardes contenant un **Geste avec le bouton droit** depuis un bord de l’écran utilisent le format de configuration **v7**. Sinon, **Utiliser le texte sélectionné** nécessite **v6**, Agrandir la fenêtre au maximum **v5**, les commandes système et Déplacer pour défiler **v4**, les raccourcis Fn **v3**, et les autres configurations restent en **v2**. Les formats existants restent lisibles, mais les anciennes versions ne peuvent pas lire les formats plus récents.
+Les bibliothèques, paquets exportés et sauvegardes utilisent la version la plus élevée requise par leurs gestes. Les affectations de gestes Magic Mouse nécessitent **v9**, les actions de fenêtre personnalisées et les dispositions étendues nécessitent **v8**, et un **Geste avec le bouton droit** depuis un bord de l’écran nécessite **v7**. Sinon, **Utiliser le texte sélectionné** nécessite **v6**, Agrandir la fenêtre au maximum **v5**, les commandes système et Déplacer pour défiler **v4**, les raccourcis Fn **v3**, et les autres configurations restent en **v2**. Les formats existants restent lisibles, mais les anciennes versions ne peuvent pas lire les formats plus récents.
 
 Les commandes système couvrent Mission Control, Fenêtres de l’application, Espace précédent et Espace suivant ; elles utilisent par défaut les raccourcis de macOS ⌃↑ ⌃↓ ⌃← ⌃→. Dans l’éditeur d’action, vous pouvez enregistrer un autre raccourci ou cliquer sur **Rétablir le raccourci par défaut** ; le raccourci doit correspondre aux Réglages Système. L’éditeur lit Réglages Système › Clavier › Raccourcis clavier › Mission Control, avertit si ce raccourci est désactivé ou diffère de celui configuré ici, et propose **Utiliser le raccourci système** pour l’adopter. StrokeMouse ne modifie pas les réglages système. Si une commande utilise son raccourci par défaut alors qu’il est désactivé dans le système, son exécution affiche une erreur au lieu de ne rien faire. Fenêtres de l’application active d’abord l’app et la fenêtre figées ; Mission Control et le changement d’espace agissent sur le bureau actuel sans activer la cible figée. Ce sont des commandes ponctuelles, pas les animations interactives natives à quatre doigts.
 
