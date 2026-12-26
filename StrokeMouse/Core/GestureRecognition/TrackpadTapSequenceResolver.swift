@@ -46,15 +46,18 @@ struct TrackpadTapSequenceResolver {
 
     private let doubleClickInterval: TimeInterval
     private let maximumCentroidDistance: CGFloat
+    private let fingerRange: ClosedRange<Int>
     private var pending: Pending?
     private var lastTimestamp: TimeInterval?
 
     init(
         doubleClickInterval: TimeInterval,
-        maximumCentroidDistance: CGFloat = 0.10
+        maximumCentroidDistance: CGFloat = 0.10,
+        fingerRange: ClosedRange<Int> = 3...5
     ) {
         self.doubleClickInterval = max(0, doubleClickInterval)
         self.maximumCentroidDistance = maximumCentroidDistance
+        self.fingerRange = fingerRange
     }
 
     mutating func register(
@@ -66,7 +69,7 @@ struct TrackpadTapSequenceResolver {
               tap.beganAt <= tap.timestamp,
               tap.centroid.x.isFinite,
               tap.centroid.y.isFinite,
-              (3...5).contains(tap.fingers)
+              fingerRange.contains(tap.fingers)
         else {
             return [.invalidTimestamp]
         }
