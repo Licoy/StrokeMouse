@@ -34,9 +34,22 @@ extension MultitouchSupportAdapterError: CustomStringConvertible {
     }
 }
 
+enum MultitouchDeviceState: Equatable, Sendable {
+    case listening
+    case waitingForDevices
+    case degraded(MultitouchSupportAdapterError)
+}
+
+struct MultitouchDeviceObservation: Sendable {
+    var waitsForDevices = false
+    var willChange: @Sendable () -> Void = {}
+    var didChange: @Sendable (MultitouchDeviceState) -> Void = { _ in }
+}
+
 protocol MultitouchSupportFrameSource: AnyObject, Sendable {
     func start(
         onFrame: @escaping @Sendable (TrackpadTouchFrame) -> Void,
+        devices: MultitouchDeviceObservation,
         onFailure: @escaping @Sendable (MultitouchSupportAdapterError) -> Void
     ) throws
 
@@ -67,6 +80,9 @@ final class MultitouchSupportAdapter: @unchecked Sendable {
     private let stateLock = NSLock()
 
     private var generation: UInt64 = 0
+    private var deviceRevision: UInt64 = 0
+    private var currentDevices: MultitouchDeviceState?
+    private var deviceHandler: (@Sendable (MultitouchDeviceState) -> Void)?
     private var running = false
     private var frameHandler: (@Sendable (TrackpadTouchFrame) -> Void)?
     private var failureHandler:
@@ -91,6 +107,11 @@ final class MultitouchSupportAdapter: @unchecked Sendable {
         stateLock.withLock { storedLastFailure }
     }
 
+    /// While waiting, isRunning describes the active hot-plug monitor only.
+    var deviceState: MultitouchDeviceState? {
+        stateLock.withLock { currentDevices }
+    }
+
     func start(
         onFrame: @escaping @Sendable (TrackpadTouchFrame) -> Void
     ) throws {
@@ -105,7 +126,27 @@ final class MultitouchSupportAdapter: @unchecked Sendable {
             MultitouchSupportAdapterError
         ) -> Void
     ) throws {
+        try start(onFrame: onFrame, devices: nil, onFailure: onFailure)
+    }
+
+    /// Called at startup and every device rebuild, including listening →
+    /// listening. Cancel old sequences on every notification. Changes and
+    /// frames share the delivery queue; stop invalidates both.
+    func start(
+        onFrame: @escaping @Sendable (TrackpadTouchFrame) -> Void,
+        onDeviceChange: @escaping @Sendable (MultitouchDeviceState) -> Void,
+        onFailure: @escaping @Sendable (MultitouchSupportAdapterError) -> Void
+    ) throws {
+        try start(onFrame: onFrame, devices: onDeviceChange, onFailure: onFailure)
+    }
+
+    private func start(
+        onFrame: @escaping @Sendable (TrackpadTouchFrame) -> Void,
+        devices: (@Sendable (MultitouchDeviceState) -> Void)?,
+        onFailure: @escaping @Sendable (MultitouchSupportAdapterError) -> Void
+    ) throws {
         lifecycleLock.lock()
+        defer { lifecycleLock.unlock() }
 
         let startState: (
             wasRunning: Bool,
@@ -113,28 +154,21 @@ final class MultitouchSupportAdapter: @unchecked Sendable {
             failure: MultitouchSupportAdapterError?
         ) =
             stateLock.withLock {
-            if running {
-                frameHandler = onFrame
-                failureHandler = onFailure
-                return (true, generation, nil)
-            }
             if let storedLastFailure {
                 return (false, generation, storedLastFailure)
             }
             frameHandler = onFrame
             failureHandler = onFailure
+            deviceHandler = devices
+            if running { return (true, generation, nil) }
             generation &+= 1
             running = true
             return (false, generation, nil)
         }
         if let failure = startState.failure {
-            lifecycleLock.unlock()
             throw failure
         }
-        guard !startState.wasRunning else {
-            lifecycleLock.unlock()
-            return
-        }
+        guard !startState.wasRunning else { return }
         let activeGeneration = startState.generation
 
         do {
@@ -142,24 +176,28 @@ final class MultitouchSupportAdapter: @unchecked Sendable {
                 onFrame: { [weak self] frame in
                     self?.enqueue(frame, generation: activeGeneration)
                 },
+                devices: MultitouchDeviceObservation(
+                    waitsForDevices: devices != nil,
+                    willChange: { [weak self] in
+                        self?.invalidateFrames(generation: activeGeneration)
+                    },
+                    didChange: { [weak self] state in
+                        self?.enqueue(state, generation: activeGeneration)
+                    }
+                ),
                 onFailure: { [weak self] error in
                     self?.enqueue(error, generation: activeGeneration)
                 }
             )
-            lifecycleLock.unlock()
         } catch {
             let typedError = error as? MultitouchSupportAdapterError
                 ?? .resourceUnavailable(String(describing: error))
             stateLock.withLock {
                 guard generation == activeGeneration else { return }
-                generation &+= 1
-                running = false
-                frameHandler = nil
-                failureHandler = nil
+                clearHandlers()
                 storedLastFailure = typedError
             }
             source.stop()
-            lifecycleLock.unlock()
             throw typedError
         }
     }
@@ -169,10 +207,7 @@ final class MultitouchSupportAdapter: @unchecked Sendable {
 
         let shouldStop = stateLock.withLock {
             guard running else { return false }
-            generation &+= 1
-            running = false
-            frameHandler = nil
-            failureHandler = nil
+            clearHandlers()
             return true
         }
         if shouldStop {
@@ -191,15 +226,50 @@ final class MultitouchSupportAdapter: @unchecked Sendable {
         stop()
     }
 
+    private func clearHandlers() {
+        generation &+= 1
+        running = false
+        currentDevices = nil
+        frameHandler = nil
+        deviceHandler = nil
+        failureHandler = nil
+    }
+
+    private func invalidateFrames(generation: UInt64) {
+        stateLock.withLock {
+            guard running, self.generation == generation else { return }
+            deviceRevision &+= 1
+        }
+    }
+
+    private func enqueue(_ state: MultitouchDeviceState, generation: UInt64) {
+        stateLock.withLock {
+            guard running, self.generation == generation else { return }
+            currentDevices = state
+            deviceRevision &+= 1
+        }
+        deliveryQueue.async { [weak self] in
+            guard let self else { return }
+            let handler: (@Sendable (MultitouchDeviceState) -> Void)? =
+                stateLock.withLock {
+                    guard self.running, self.generation == generation else { return nil }
+                    return self.deviceHandler
+                }
+            handler?(state)
+        }
+    }
+
     private func enqueue(
         _ frame: TrackpadTouchFrame,
         generation: UInt64
     ) {
+        let revision = stateLock.withLock { deviceRevision }
         deliveryQueue.async { [weak self] in
             guard let self else { return }
             let handler: (@Sendable (TrackpadTouchFrame) -> Void)? =
                 stateLock.withLock {
-                guard self.running, self.generation == generation else {
+                guard self.running, self.generation == generation,
+                      self.deviceRevision == revision else {
                     return nil
                 }
                 return self.frameHandler
@@ -212,6 +282,7 @@ final class MultitouchSupportAdapter: @unchecked Sendable {
         _ error: MultitouchSupportAdapterError,
         generation: UInt64
     ) {
+        invalidateFrames(generation: generation)
         deliveryQueue.async { [weak self] in
             guard let self else { return }
             self.lifecycleLock.lock()
@@ -222,12 +293,9 @@ final class MultitouchSupportAdapter: @unchecked Sendable {
                 guard self.running, self.generation == generation else {
                     return nil
                 }
-                self.generation &+= 1
-                self.running = false
                 self.storedLastFailure = error
                 let handler = self.failureHandler
-                self.frameHandler = nil
-                self.failureHandler = nil
+                self.clearHandlers()
                 return handler
             }
             guard let handler else { return }
@@ -241,14 +309,16 @@ final class MultitouchSupportAdapter: @unchecked Sendable {
 final class CMultitouchSupportFrameSource: MultitouchSupportFrameSource,
     @unchecked Sendable
 {
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "com.strokemouse.app",
+        category: "MultitouchDevices"
+    )
     private let frameworkPath: String?
     private let makeMonitor:
         (@escaping @Sendable () -> Void) -> MultitouchDeviceMonitoring
     private let lifecycleLock = NSLock()
-    private var running = false
     private var bridge: OpaquePointer?
-    private var retainedCallbackBox:
-        Unmanaged<MultitouchSupportCallbackBox>?
+    private var callbackBox: MultitouchSupportCallbackBox?
     private var monitor: MultitouchDeviceMonitoring?
 
     init(
@@ -271,87 +341,105 @@ final class CMultitouchSupportFrameSource: MultitouchSupportFrameSource,
 
     func start(
         onFrame: @escaping @Sendable (TrackpadTouchFrame) -> Void,
+        devices: MultitouchDeviceObservation = .init(),
         onFailure: @escaping @Sendable (
             MultitouchSupportAdapterError
         ) -> Void
     ) throws {
         lifecycleLock.lock()
         defer { lifecycleLock.unlock() }
-        guard !running else { return }
+        guard callbackBox == nil else { return }
 
-        let callbackBox = MultitouchSupportCallbackBox(
+        let box = MultitouchSupportCallbackBox(
             onFrame: onFrame,
+            devices: devices,
             onFailure: onFailure
         )
-        let retainedBox = Unmanaged.passRetained(callbackBox)
+        let monitor = makeMonitor { [weak self, weak box] in
+            guard let box else { return }
+            self?.deviceSetDidChange(box)
+        }
+        self.callbackBox = box
+        self.monitor = monitor
         do {
-            bridge = try createStartedBridge(callbackBox: retainedBox)
+            // Arm before enumerating so an attachment cannot be lost between
+            // observing the empty set and starting to wait for a device.
+            if devices.waitsForDevices { try monitor.start() }
+            try connect(box, initial: true)
         } catch {
-            retainedBox.release()
+            stopLocked()
             throw error
         }
-        retainedCallbackBox = retainedBox
-        running = true
-
-        // Rebuilds are driven only by device add/remove notifications, never
-        // by a failure-triggered timer, so this is not a silent retry.
-        let monitor = makeMonitor { [weak self] in
-            self?.deviceSetDidChange()
-        }
-        self.monitor = monitor
-        monitor.start()
     }
 
     func stop() {
         lifecycleLock.lock()
         defer { lifecycleLock.unlock() }
-        guard running else { return }
-        running = false
+        stopLocked()
+    }
 
+    private func stopLocked() {
         monitor?.stop()
         monitor = nil
         destroyBridge()
-        retainedCallbackBox?.release()
-        retainedCallbackBox = nil
+        callbackBox = nil
     }
 
-    /// Re-enumerates devices after the device set changed. A failed rebuild
-    /// is not reported: the source stays running without a bridge until the
-    /// next change notification.
-    private func deviceSetDidChange() {
+    private func deviceSetDidChange(_ box: MultitouchSupportCallbackBox) {
         lifecycleLock.lock()
         defer { lifecycleLock.unlock() }
-        guard running, let retainedBox = retainedCallbackBox else { return }
+        guard callbackBox === box, !box.failed else { return }
+        box.suspendFrames()
+        box.devices.willChange()
         destroyBridge()
-        bridge = try? createStartedBridge(callbackBox: retainedBox)
+        guard !box.failed else { return }
+        do {
+            try connect(box, initial: false)
+        } catch {
+            stopLocked()
+            box.fail(error as? MultitouchSupportAdapterError
+                ?? .resourceUnavailable(String(describing: error)))
+        }
     }
 
-    private func createStartedBridge(
-        callbackBox: Unmanaged<MultitouchSupportCallbackBox>
-    ) throws -> OpaquePointer {
+    private func connect(_ box: MultitouchSupportCallbackBox, initial: Bool) throws {
         var bridgeError = SMTrackpadBridgeError()
         guard let newBridge = withFrameworkPath(frameworkPath, {
             SMTrackpadBridgeCreate($0, &bridgeError)
         }) else {
-            throw MultitouchSupportAdapterError(bridgeError: bridgeError)
+            let error = MultitouchSupportAdapterError(bridgeError: bridgeError)
+            guard error == .deviceUnavailable, !initial || box.devices.waitsForDevices else {
+                throw error
+            }
+            Self.logger.notice("Waiting for a multitouch device to connect")
+            box.devices.didChange(.waitingForDevices)
+            return
         }
+        bridge = newBridge
+        if initial && !box.devices.waitsForDevices { try monitor?.start() }
         let started = SMTrackpadBridgeStart(
             newBridge,
             multitouchFrameCallback,
             multitouchFailureCallback,
-            callbackBox.toOpaque(),
+            Unmanaged.passUnretained(box).toOpaque(),
             &bridgeError
         )
         guard started else {
-            SMTrackpadBridgeDestroy(newBridge)
             throw MultitouchSupportAdapterError(bridgeError: bridgeError)
         }
-        return newBridge
+        let warning = SMTrackpadBridgeWarning(newBridge)
+        if Int(warning) == SMTrackpadBridgeErrorCodeNone {
+            box.devices.didChange(.listening)
+        } else {
+            let reason = MultitouchSupportAdapterError(bridgeCode: warning)
+            Self.logger.error("Multitouch partially available: \(reason.description, privacy: .public)")
+            box.devices.didChange(.degraded(reason))
+        }
+        box.resumeFrames()
     }
 
     private func destroyBridge() {
         guard let bridge else { return }
-        SMTrackpadBridgeStop(bridge)
         SMTrackpadBridgeDestroy(bridge)
         self.bridge = nil
     }
@@ -362,29 +450,38 @@ final class CMultitouchSupportFrameSource: MultitouchSupportFrameSource,
 }
 
 private final class MultitouchSupportCallbackBox: @unchecked Sendable {
+    let devices: MultitouchDeviceObservation
+    private let lock = NSLock()
+    private var acceptingFrames = false
+    private var storedFailure = false
+    var failed: Bool { lock.withLock { storedFailure } }
     private let onFrame: @Sendable (TrackpadTouchFrame) -> Void
     private let onFailure:
         @Sendable (MultitouchSupportAdapterError) -> Void
 
     init(
         onFrame: @escaping @Sendable (TrackpadTouchFrame) -> Void,
+        devices: MultitouchDeviceObservation,
         onFailure: @escaping @Sendable (
             MultitouchSupportAdapterError
         ) -> Void
     ) {
         self.onFrame = onFrame
+        self.devices = devices
         self.onFailure = onFailure
     }
 
+    func suspendFrames() { lock.withLock { acceptingFrames = false } }
+    func resumeFrames() { lock.withLock { acceptingFrames = true } }
+
     func receive(
-        deviceKind: SMTrackpadDeviceKind,
-        surfaceAspect: Double,
+        device: SMTrackpadDeviceInfo,
         timestamp: TimeInterval,
         contacts: UnsafePointer<SMTrackpadContact>?,
         count: Int
     ) {
         guard count == 0 || contacts != nil else {
-            onFailure(.invalidFrame)
+            fail(.invalidFrame)
             return
         }
         var copiedContacts: [TrackpadTouchContact] = []
@@ -393,7 +490,7 @@ private final class MultitouchSupportCallbackBox: @unchecked Sendable {
             let contact = contacts![index]
             guard let phase = TrackpadTouchPhase(bridgePhase: contact.phase)
             else {
-                onFailure(.invalidFrame)
+                fail(.invalidFrame)
                 return
             }
             copiedContacts.append(TrackpadTouchContact(
@@ -402,25 +499,34 @@ private final class MultitouchSupportCallbackBox: @unchecked Sendable {
                 position: CGPoint(x: contact.x, y: contact.y)
             ))
         }
-        onFrame(TrackpadTouchFrame(
+        let frame = TrackpadTouchFrame(
             timestamp: timestamp,
             contacts: copiedContacts,
-            device: Int(deviceKind) == SMTrackpadDeviceKindMagicMouse
+            device: Int(device.kind) == SMTrackpadDeviceKindMagicMouse
                 ? .magicMouse
                 : .trackpad,
-            surfaceAspect: CGFloat(surfaceAspect)
-        ))
+            deviceID: device.deviceID,
+            senderID: device.senderID == 0 ? nil : device.senderID,
+            surfaceAspect: CGFloat(device.surfaceAspect)
+        )
+        lock.withLock {
+            if acceptingFrames && !storedFailure { onFrame(frame) }
+        }
     }
 
-    func fail(code: SMTrackpadBridgeErrorCode) {
-        onFailure(MultitouchSupportAdapterError(bridgeCode: code))
+    func fail(_ error: MultitouchSupportAdapterError) {
+        let first = lock.withLock {
+            guard !storedFailure else { return false }
+            storedFailure = true
+            return true
+        }
+        if first { onFailure(error) }
     }
 }
 
 private let multitouchFrameCallback: SMTrackpadFrameCallback = {
     context,
-    deviceKind,
-    surfaceAspect,
+    device,
     timestamp,
     contacts,
     count in
@@ -429,8 +535,7 @@ private let multitouchFrameCallback: SMTrackpadFrameCallback = {
         .fromOpaque(context)
         .takeUnretainedValue()
         .receive(
-            deviceKind: deviceKind,
-            surfaceAspect: surfaceAspect,
+            device: device,
             timestamp: timestamp,
             contacts: contacts,
             count: count
@@ -444,7 +549,7 @@ private let multitouchFailureCallback: SMTrackpadFailureCallback = {
     Unmanaged<MultitouchSupportCallbackBox>
         .fromOpaque(context)
         .takeUnretainedValue()
-        .fail(code: code)
+        .fail(MultitouchSupportAdapterError(bridgeCode: code))
 }
 
 private extension TrackpadTouchPhase {

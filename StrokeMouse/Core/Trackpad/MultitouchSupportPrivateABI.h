@@ -53,13 +53,15 @@ typedef int32_t (*SMPrivateMTDeviceGetFamilyID)(
     int32_t *family
 );
 typedef bool (*SMPrivateMTDeviceIsBuiltIn)(SMPrivateMTDeviceRef device);
+/// Borrowed io_service_t, owned by the MT device.
+typedef uint32_t (*SMPrivateMTDeviceGetService)(SMPrivateMTDeviceRef device);
 typedef void (*SMPrivateMTDeviceRelease)(SMPrivateMTDeviceRef device);
-typedef void (*SMPrivateMTRegisterCallback)(
+typedef bool (*SMPrivateMTRegisterCallback)(
     SMPrivateMTDeviceRef device,
     SMPrivateMTFrameCallback callback,
     void *refcon
 );
-typedef void (*SMPrivateMTUnregisterCallback)(
+typedef bool (*SMPrivateMTUnregisterCallback)(
     SMPrivateMTDeviceRef device,
     SMPrivateMTFrameCallback callback
 );

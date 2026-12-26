@@ -27,15 +27,23 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
         CB callback; void *refcon; bool running;
     } D;
 
-    static D devices[3] = {
+    static D devices[4] = {
         {12480, 7680, 109, true, 0, 0, false},
         {5152, 9056, 112, false, 0, 0, false},
         {0, 0, 0, false, 0, 0, false},
+        {5152, 9056, 112, false, 0, 0, false},
     };
     static int mask = 0;
+    static int failedStarts = 0;
+    static D retired;
+    static D *retiredDevice;
     static int starts = 0, stops = 0, unregisters = 0;
 
     void FakeMT_SetMask(int value) { mask = value; }
+    void FakeMT_FailStarts(int value) { failedStarts = value; }
+    void FakeMT_EmitRetired(void) {
+        if (retired.callback) retired.callback(retiredDevice, NULL, 0, 2, 0, retired.refcon);
+    }
     int FakeMT_Starts(void) { return starts; }
     int FakeMT_Stops(void) { return stops; }
     int FakeMT_Unregisters(void) { return unregisters; }
@@ -51,13 +59,13 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
     }
 
     void *MTDeviceCreateDefault(void) {
-        for (int i = 0; i < 3; i++) if (mask & (1 << i)) return &devices[i];
+        for (int i = 0; i < 4; i++) if (mask & (1 << i)) return &devices[i];
         return 0;
     }
     #ifndef NO_LIST
     CFArrayRef MTDeviceCreateList(void) {
-        const void *values[3]; CFIndex n = 0;
-        for (int i = 0; i < 3; i++) if (mask & (1 << i)) values[n++] = &devices[i];
+        const void *values[4]; CFIndex n = 0;
+        for (int i = 0; i < 4; i++) if (mask & (1 << i)) values[n++] = &devices[i];
         return CFArrayCreate(NULL, values, n, NULL);
     }
     #endif
@@ -66,13 +74,18 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
     bool MTDeviceIsBuiltIn(void *d) { return ((D *)d)->builtIn; }
     #endif
     void MTDeviceRelease(void *d) {}
-    void MTRegisterContactFrameCallbackWithRefcon(void *d, CB cb, void *r) {
-        ((D *)d)->callback = cb; ((D *)d)->refcon = r;
+    bool MTRegisterContactFrameCallbackWithRefcon(void *d, CB cb, void *r) {
+        if (failedStarts & (16 << ((D *)d - devices))) return false;
+        ((D *)d)->callback = cb; ((D *)d)->refcon = r; return true;
     }
-    void MTUnregisterContactFrameCallback(void *d, CB cb) {
-        ((D *)d)->callback = 0; unregisters++;
+    bool MTUnregisterContactFrameCallback(void *d, CB cb) {
+        retiredDevice = d; retired = *(D *)d;
+        ((D *)d)->callback = 0; unregisters++; return true;
     }
-    void MTDeviceStart(void *d, int mode) { ((D *)d)->running = true; starts++; }
+    void MTDeviceStart(void *d, int mode) {
+        ((D *)d)->running = !(failedStarts & (1 << ((D *)d - devices)));
+        starts++;
+    }
     void MTDeviceStop(void *d) { ((D *)d)->running = false; stops++; }
     bool MTDeviceIsRunning(void *d) { return ((D *)d)->running; }
     int32_t MTDeviceGetSensorSurfaceDimensions(void *d, int32_t *w, int32_t *h) {
@@ -117,6 +130,35 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
 
     // MARK: Frames
 
+    func testSameKindDevicesHaveDistinctStableIDsWithoutSenderMetadata() throws {
+        let fake = try FakeLibrary(variant: .full, test: self)
+        fake.setMask(0b1010)
+        let frames = LockedFrames()
+        let source = CMultitouchSupportFrameSource(
+            frameworkPath: fake.path, makeMonitor: { _ in NoopMonitor() }
+        )
+        try source.start(onFrame: frames.append, onFailure: { XCTFail("\($0)") })
+        defer { source.stop() }
+        for device: Int32 in [1, 3, 1] { fake.emit(device: device, x: 0.5, y: 0.5) }
+        let received = frames.values
+        XCTAssertEqual(received.map(\.device), [.magicMouse, .magicMouse, .magicMouse])
+        let ids = received.map(\.deviceID)
+        XCTAssertFalse(ids.contains(0))
+        XCTAssertEqual(Set(ids).count, 2)
+        XCTAssertEqual(ids.first, ids.last)
+        XCTAssertTrue(received.allSatisfy { $0.senderID == nil })
+    }
+
+    func testSyntheticPressDoesNotProveHIDSenderIdentity() throws {
+        let event = try XCTUnwrap(CGEvent(
+            mouseEventSource: nil, mouseType: .leftMouseDown,
+            mouseCursorPosition: .zero, mouseButton: .left
+        ))
+        let available = SMTrackpadPrepareEventSender()
+        XCTAssertEqual(SMTrackpadPrepareEventSender(), available)
+        XCTAssertEqual(SMTrackpadEventSenderID(event), 0)
+    }
+
     func testFramesCarryDeviceKindAndSurfaceAspect() throws {
         let fake = try FakeLibrary(variant: .full, test: self)
         fake.setMask(Self.bothDevices)
@@ -133,6 +175,7 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
 
         let received = frames.values
         XCTAssertEqual(received.count, 2)
+        guard received.count == 2 else { return }
         XCTAssertEqual(received[0].device, .trackpad)
         XCTAssertEqual(received[0].surfaceAspect, 7680.0 / 12480.0, accuracy: 1e-9)
         XCTAssertEqual(received[1].device, .magicMouse)
@@ -150,9 +193,12 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
         SMTrackpadBridgeDestroy(bridge)
     }
 
-    func testNoUsableDeviceReportsDeviceUnavailable() throws {
+    func testInitialStartDistinguishesNoDeviceFromInvalidDimensions() throws {
         let fake = try FakeLibrary(variant: .full, test: self)
-        for mask: Int32 in [0, 0b100] {
+        let failures: [(Int32, MultitouchSupportAdapterError)] = [
+            (0, .deviceUnavailable), (0b100, .invalidDimensions),
+        ]
+        for (mask, failure) in failures {
             fake.setMask(mask)
             let source = CMultitouchSupportFrameSource(
                 frameworkPath: fake.path,
@@ -163,7 +209,7 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
             ) { error in
                 XCTAssertEqual(
                     error as? MultitouchSupportAdapterError,
-                    .deviceUnavailable
+                    failure
                 )
             }
         }
@@ -243,6 +289,142 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
     }
 
     // MARK: Rebuild on device change
+
+    func testEmptyStartAndDisconnectOnlyRecoverOnRealDeviceChanges() throws {
+        let fake = try FakeLibrary(variant: .full, test: self)
+        let monitors = MonitorFactory()
+        let source = CMultitouchSupportFrameSource(
+            frameworkPath: fake.path, makeMonitor: monitors.make
+        )
+        let delivery = DispatchQueue(label: "test.multitouch.reconnect")
+        let adapter = MultitouchSupportAdapter(source: source, deliveryQueue: delivery)
+        let frames = LockedFrames()
+        try adapter.start(
+            onFrame: frames.append, onDeviceChange: frames.change,
+            onFailure: { XCTFail("\($0)") }
+        )
+        defer { adapter.stop() }
+        XCTAssertEqual(adapter.deviceState, .waitingForDevices)
+        XCTAssertTrue(adapter.isRunning)
+        XCTAssertNil(adapter.lastFailure)
+        fake.setMask(Self.mouseOnly)
+        XCTAssertFalse(source.hasBridge)
+        monitors.fire()
+        XCTAssertEqual(adapter.deviceState, .listening)
+        fake.emit(device: 1, x: 0.6, y: 0.5)
+        delivery.sync {}
+        fake.setMask(0)
+        monitors.fire()
+        XCTAssertEqual(adapter.deviceState, .waitingForDevices)
+        XCTAssertFalse(source.hasBridge)
+        fake.setMask(Self.trackpadOnly)
+        monitors.fire()
+        fake.emit(device: 0, x: 0.5, y: 0.5)
+        delivery.sync {}
+        XCTAssertEqual(frames.changes, [.waitingForDevices, .listening, .waitingForDevices, .listening])
+        XCTAssertEqual(frames.countsAtChange, [0, 0, 1, 1])
+        XCTAssertEqual(frames.values.map(\.device), [.magicMouse, .trackpad])
+    }
+
+    func testReplacementInvalidatesQueuedFramesAndRetiredCallbacks() throws {
+        let fake = try FakeLibrary(variant: .full, test: self)
+        fake.setMask(Self.mouseOnly)
+        let monitors = MonitorFactory()
+        let source = CMultitouchSupportFrameSource(
+            frameworkPath: fake.path, makeMonitor: monitors.make
+        )
+        let delivery = DispatchQueue(label: "test.multitouch.switch")
+        let adapter = MultitouchSupportAdapter(source: source, deliveryQueue: delivery)
+        let frames = LockedFrames()
+        try adapter.start(
+            onFrame: frames.append, onDeviceChange: frames.change,
+            onFailure: { XCTFail("\($0)") }
+        )
+        defer { adapter.stop() }
+        delivery.suspend()
+        fake.emit(device: 1, x: 0.6, y: 0.5)
+        fake.setMask(Self.bothDevices)
+        monitors.fire()
+        fake.emitRetired()
+        fake.emit(device: 0, x: 0.5, y: 0.5)
+        delivery.resume()
+        delivery.sync {}
+        XCTAssertEqual(frames.changes, [.listening, .listening])
+        XCTAssertEqual(frames.countsAtChange, [0, 0])
+        XCTAssertEqual(frames.values.map(\.device), [.trackpad])
+        let previous = try XCTUnwrap(monitors.onChange)
+        adapter.stop()
+        fake.emitRetired()
+        try adapter.start { _ in XCTFail("Frame from retired device") }
+        let starts = fake.starts
+        previous()
+        fake.emitRetired()
+        delivery.sync {}
+        XCTAssertEqual(fake.starts, starts)
+    }
+
+    func testPartialFailuresKeepTrackpadAndFatalRebuildLatchesFailure() throws {
+        let fake = try FakeLibrary(variant: .full, test: self)
+        fake.setMask(0b101)
+        let monitors = MonitorFactory()
+        let source = CMultitouchSupportFrameSource(
+            frameworkPath: fake.path, makeMonitor: monitors.make
+        )
+        let delivery = DispatchQueue(label: "test.multitouch.failure")
+        let adapter = MultitouchSupportAdapter(source: source, deliveryQueue: delivery)
+        let frames = LockedFrames()
+        try adapter.start(
+            onFrame: frames.append, onDeviceChange: frames.change,
+            onFailure: { error in
+                XCTAssertEqual(error, .startFailed)
+                frames.failureCount += 1
+            }
+        )
+        defer { adapter.stop() }
+        XCTAssertEqual(adapter.deviceState, .degraded(.invalidDimensions))
+        fake.setMask(Self.bothDevices)
+        for failure: Int32 in [0b10, 0b100000] { // Start and registration failures.
+            fake.failStarts(failure)
+            monitors.fire()
+            XCTAssertEqual(adapter.deviceState, .degraded(.startFailed))
+            XCTAssertTrue(fake.hasCallback(0))
+            XCTAssertFalse(fake.hasCallback(1))
+        }
+        fake.emit(device: 0, x: 0.5, y: 0.5)
+        delivery.sync {}
+        XCTAssertEqual(frames.values.map(\.device), [.trackpad])
+        fake.failStarts(Self.bothDevices)
+        monitors.fire()
+        delivery.sync {}
+        XCTAssertEqual(frames.failureCount, 1)
+        XCTAssertEqual(adapter.lastFailure, .startFailed)
+        XCTAssertFalse(adapter.isRunning)
+        XCTAssertNil(adapter.deviceState)
+        XCTAssertFalse(fake.hasCallback(0))
+        XCTAssertFalse(fake.hasCallback(1))
+        let starts = fake.starts
+        fake.failStarts(0)
+        monitors.fire()
+        XCTAssertThrowsError(try adapter.start { _ in })
+        XCTAssertEqual(fake.starts, starts)
+    }
+
+    func testMonitorInstallationFailureDoesNotLeaveRunningBridge() {
+        let monitors = MonitorFactory()
+        let failure = MultitouchSupportAdapterError.resourceUnavailable("notification-port")
+        monitors.startError = failure
+        let source = CMultitouchSupportFrameSource(makeMonitor: monitors.make)
+        let adapter = MultitouchSupportAdapter(source: source)
+        XCTAssertThrowsError(try adapter.start(
+            onFrame: { _ in XCTFail("Unexpected frame") },
+            onDeviceChange: { _ in XCTFail("Unexpected device state") },
+            onFailure: { _ in XCTFail("Start errors must be synchronous") }
+        )) { XCTAssertEqual($0 as? MultitouchSupportAdapterError, failure) }
+        XCTAssertFalse(source.hasBridge)
+        XCTAssertFalse(adapter.isRunning)
+        XCTAssertEqual(adapter.lastFailure, failure)
+        XCTAssertEqual(monitors.stopCount, 1)
+    }
 
     func testDeviceChangeRebuildsBridgeAndPicksUpNewDevice() throws {
         let fake = try FakeLibrary(variant: .full, test: self)
@@ -330,14 +512,14 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
 
     // MARK: Monitor debounce
 
-    func testMonitorCoalescesBurstIntoOneCallback() {
+    func testMonitorCoalescesBurstIntoOneCallback() throws {
         let fired = LockedFrames()
         let delivered = expectation(description: "one callback")
         let monitor = MultitouchDeviceMonitor(debounce: 0.05) {
             fired.failureCount += 1
             delivered.fulfill()
         }
-        monitor.start()
+        try monitor.start()
         defer { monitor.stop() }
 
         for _ in 0..<5 { monitor.deviceSetDidChange() }
@@ -348,13 +530,13 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
         XCTAssertEqual(fired.failureCount, 1)
     }
 
-    func testMonitorStopCancelsPendingChange() {
+    func testMonitorStopCancelsPendingChange() throws {
         let delivered = expectation(description: "no callback after stop")
         delivered.isInverted = true
         let monitor = MultitouchDeviceMonitor(debounce: 0.05) {
             delivered.fulfill()
         }
-        monitor.start()
+        try monitor.start()
         monitor.deviceSetDidChange()
         monitor.stop()
         wait(for: [delivered], timeout: 0.25)
@@ -376,6 +558,8 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
             timestamp: 1,
             contacts: [],
             device: .magicMouse,
+            deviceID: 21,
+            senderID: 42,
             surfaceAspect: 1.75
         )
         source.emit(expected)
@@ -393,12 +577,23 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
         case noList = "NO_LIST"
         case noFamily = "NO_FAMILY"
         case minimal = "NO_LIST NO_FAMILY"
+
+        var fixtureName: String {
+            switch self {
+            case .full: return "MTFixtureFull"
+            case .noList: return "MTFixtureNoList"
+            case .noFamily: return "MTFixtureNoFamily"
+            case .minimal: return "MTFixtureMinimal"
+            }
+        }
     }
 
     fileprivate final class FakeLibrary {
         let path: String
         private let handle: UnsafeMutableRawPointer
-        private let setMask: @convention(c) (Int32) -> Void
+        private let setMaskFn: @convention(c) (Int32) -> Void
+        let failStarts: @convention(c) (Int32) -> Void
+        let emitRetired: @convention(c) () -> Void
         private let startsFn: @convention(c) () -> Int32
         private let stopsFn: @convention(c) () -> Int32
         private let unregistersFn: @convention(c) () -> Int32
@@ -407,25 +602,29 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
 
         init(variant: FakeVariant, test: MultitouchDeviceBridgeTests) throws {
             path = try MultitouchDeviceBridgeTests.buildLibrary(variant)
-            guard let handle = dlopen(path, RTLD_NOW | RTLD_LOCAL) else {
-                let reason = String(cString: dlerror())
-                throw XCTSkip("Cannot load fake MultitouchSupport: \(reason)")
-            }
+            let handle = try XCTUnwrap(
+                dlopen(path, RTLD_NOW | RTLD_LOCAL),
+                "Cannot load fixture: \(dlerror().map { String(cString: $0) } ?? "unknown error")"
+            )
             self.handle = handle
             test.openHandles.append(handle)
-            func symbol<T>(_ name: String, as _: T.Type) -> T {
-                unsafeBitCast(dlsym(handle, name), to: T.self)
+            func symbol<T>(_ name: String, as _: T.Type) throws -> T {
+                let address = try XCTUnwrap(dlsym(handle, name), "Missing fixture symbol \(name)")
+                return unsafeBitCast(address, to: T.self)
             }
-            setMask = symbol("FakeMT_SetMask", as: (@convention(c) (Int32) -> Void).self)
-            startsFn = symbol("FakeMT_Starts", as: (@convention(c) () -> Int32).self)
-            stopsFn = symbol("FakeMT_Stops", as: (@convention(c) () -> Int32).self)
-            unregistersFn = symbol("FakeMT_Unregisters", as: (@convention(c) () -> Int32).self)
-            hasCallbackFn = symbol("FakeMT_HasCallback", as: (@convention(c) (Int32) -> Bool).self)
-            emitFn = symbol("FakeMT_Emit", as: (@convention(c) (Int32, Double, Float, Float) -> Void).self)
+            setMaskFn = try symbol("FakeMT_SetMask", as: (@convention(c) (Int32) -> Void).self)
+            failStarts = try symbol("FakeMT_FailStarts", as: (@convention(c) (Int32) -> Void).self)
+            emitRetired = try symbol("FakeMT_EmitRetired", as: (@convention(c) () -> Void).self)
+            startsFn = try symbol("FakeMT_Starts", as: (@convention(c) () -> Int32).self)
+            stopsFn = try symbol("FakeMT_Stops", as: (@convention(c) () -> Int32).self)
+            unregistersFn = try symbol("FakeMT_Unregisters", as: (@convention(c) () -> Int32).self)
+            hasCallbackFn = try symbol("FakeMT_HasCallback", as: (@convention(c) (Int32) -> Bool).self)
+            emitFn = try symbol("FakeMT_Emit", as: (@convention(c) (Int32, Double, Float, Float) -> Void).self)
+            failStarts(0)
             setMask(0)
         }
 
-        func setMask(_ mask: Int32) { setMask(mask) }
+        func setMask(_ mask: Int32) { setMaskFn(mask) }
         var starts: Int { Int(startsFn()) }
         var stops: Int { Int(stopsFn()) }
         var unregisters: Int { Int(unregistersFn()) }
@@ -436,6 +635,21 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
     }
 
     private static func buildLibrary(_ variant: FakeVariant) throws -> String {
+        // Sandboxed test hosts cannot execute xcrun. This opt-in mode only
+        // accepts the four named fixtures inside the signed test bundle.
+        if ProcessInfo.processInfo.environment["STROKEMOUSE_PREBUILT_MT_FIXTURES"] == "1" {
+            let bundle = Bundle(for: MultitouchDeviceBridgeTests.self)
+            let resource = try XCTUnwrap(bundle.url(
+                forResource: variant.fixtureName, withExtension: "dylib"
+            ))
+            let root = bundle.bundleURL.resolvingSymlinksInPath()
+            let expected = root.appendingPathComponent("Contents/Resources")
+                .appendingPathComponent(variant.fixtureName + ".dylib")
+            guard resource.resolvingSymlinksInPath().path == expected.path else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            return expected.path
+        }
         cacheLock.lock()
         defer { cacheLock.unlock() }
         if let cached = libraryCache[variant.rawValue] { return cached }
@@ -455,29 +669,29 @@ final class MultitouchDeviceBridgeTests: XCTestCase {
             arguments += variant.rawValue.split(separator: " ").map { "-D\($0)" }
         }
         arguments += ["-o", libraryPath, sourcePath]
+        try runFixtureTool("/usr/bin/xcrun", arguments)
+        try runFixtureTool("/usr/bin/codesign", ["--force", "--sign", "-", libraryPath])
+        libraryCache[variant.rawValue] = libraryPath
+        return libraryPath
+    }
+
+    private static func runFixtureTool(_ path: String, _ arguments: [String]) throws {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
         let pipe = Pipe()
         process.standardError = pipe
-        do { try process.run() } catch {
-            throw XCTSkip("Cannot run clang: \(error)")
-        }
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            let output = String(
-                data: pipe.fileHandleForReading.readDataToEndOfFile(),
-                encoding: .utf8
-            ) ?? ""
-            throw XCTSkip("Cannot compile fake MultitouchSupport: \(output)")
+        guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+            throw NSError(
+                domain: "MultitouchDeviceBridgeTests",
+                code: Int(process.terminationStatus),
+                userInfo: [NSLocalizedDescriptionKey:
+                    "\(path) failed: \(String(decoding: data, as: UTF8.self))"]
+            )
         }
-        let sign = Process()
-        sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
-        sign.arguments = ["--force", "--sign", "-", libraryPath]
-        try? sign.run()
-        sign.waitUntilExit()
-        libraryCache[variant.rawValue] = libraryPath
-        return libraryPath
     }
 }
 
@@ -485,6 +699,18 @@ private final class LockedFrames: @unchecked Sendable {
     private let lock = NSLock()
     private var storage: [TrackpadTouchFrame] = []
     private var failures = 0
+    private var states: [MultitouchDeviceState] = []
+    private var counts: [Int] = []
+
+    var changes: [MultitouchDeviceState] { lock.withLock { states } }
+    var countsAtChange: [Int] { lock.withLock { counts } }
+
+    @Sendable func change(_ state: MultitouchDeviceState) {
+        lock.withLock {
+            states.append(state)
+            counts.append(storage.count)
+        }
+    }
 
     var values: [TrackpadTouchFrame] {
         lock.lock()
@@ -513,13 +739,17 @@ private final class MonitorFactory: @unchecked Sendable {
     private final class Monitor: MultitouchDeviceMonitoring, @unchecked Sendable {
         let owner: MonitorFactory
         init(owner: MonitorFactory) { self.owner = owner }
-        func start() { owner.startCount += 1 }
+        func start() throws {
+            owner.startCount += 1
+            if let error = owner.startError { throw error }
+        }
         func stop() { owner.stopCount += 1 }
     }
 
     var startCount = 0
     var stopCount = 0
-    private var onChange: (@Sendable () -> Void)?
+    var startError: MultitouchSupportAdapterError?
+    private(set) var onChange: (@Sendable () -> Void)?
 
     func make(
         _ onChange: @escaping @Sendable () -> Void
@@ -536,6 +766,7 @@ private final class StubSource: MultitouchSupportFrameSource, @unchecked Sendabl
 
     func start(
         onFrame: @escaping @Sendable (TrackpadTouchFrame) -> Void,
+        devices: MultitouchDeviceObservation,
         onFailure: @escaping @Sendable (MultitouchSupportAdapterError) -> Void
     ) throws {
         self.onFrame = onFrame

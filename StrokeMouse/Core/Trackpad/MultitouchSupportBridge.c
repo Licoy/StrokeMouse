@@ -2,9 +2,12 @@
 #include "MultitouchSupportPrivateABI.h"
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
 #include <dlfcn.h>
 #include <math.h>
+#include <os/log.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -30,17 +33,24 @@ typedef struct {
     SMPrivateMTDeviceCreateList createList;
     SMPrivateMTDeviceGetFamilyID getFamilyID;
     SMPrivateMTDeviceIsBuiltIn isBuiltIn;
+    SMPrivateMTDeviceGetService getService;
 } SMLoader;
 
-/// One entry per usable device. The slot address is the stable refcon handed
-/// to the private callback, so it must not move while registered.
-typedef struct {
+/// Refcons are single-use tokens. A callback racing unregister cannot
+/// dereference a freed slot, even if a new bridge reuses its address.
+typedef struct SMDeviceSlot {
     SMTrackpadBridge *bridge;
     SMPrivateMTDeviceRef device;
-    SMTrackpadDeviceKind kind;
-    double surfaceAspect;
+    SMTrackpadDeviceInfo info;
+    uint64_t hidServiceID;
+    uintptr_t token;
+    struct SMDeviceSlot *next;
     bool registered;
 } SMDeviceSlot;
+
+static pthread_mutex_t SMSlotLock = PTHREAD_MUTEX_INITIALIZER;
+static SMDeviceSlot *SMActiveSlots;
+static uintptr_t SMNextToken;
 
 struct SMTrackpadBridge {
     SMLoader loader;
@@ -50,6 +60,7 @@ struct SMTrackpadBridge {
     SMPrivateMTDeviceRef ownedDefaultDevice;
     SMDeviceSlot *slots;
     size_t slotCount;
+    SMTrackpadBridgeErrorCode warning;
     pthread_mutex_t lifecycleLock;
     pthread_mutex_t callbackLock;
     pthread_cond_t callbacksDrained;
@@ -139,6 +150,47 @@ static void SMLoadOptionalSymbol(
     }
 }
 
+static CFTypeRef (*SMCopyHIDEvent)(CGEventRef);
+static uint64_t (*SMGetSenderID)(CFTypeRef);
+static atomic_bool SMSenderReady;
+
+static void SMResolveEventSender(void) {
+    void *graphics = dlopen(
+        "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
+        RTLD_NOW | RTLD_LOCAL
+    );
+    void *ioKit = dlopen(
+        "/System/Library/Frameworks/IOKit.framework/IOKit",
+        RTLD_NOW | RTLD_LOCAL
+    );
+    if (graphics != NULL && ioKit != NULL) {
+        SMLoadOptionalSymbol(graphics, "CGEventCopyIOHIDEvent",
+                             &SMCopyHIDEvent, sizeof(SMCopyHIDEvent));
+        SMLoadOptionalSymbol(ioKit, "IOHIDEventGetSenderID",
+                             &SMGetSenderID, sizeof(SMGetSenderID));
+    }
+    atomic_store(&SMSenderReady, SMCopyHIDEvent != NULL && SMGetSenderID != NULL);
+}
+
+bool SMTrackpadPrepareEventSender(void) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, SMResolveEventSender);
+    return atomic_load(&SMSenderReady);
+}
+
+uint64_t SMTrackpadEventSenderID(CGEventRef event) {
+    if (event == NULL || !atomic_load(&SMSenderReady)) {
+        return 0;
+    }
+    CFTypeRef hidEvent = SMCopyHIDEvent(event);
+    if (hidEvent == NULL) {
+        return 0;
+    }
+    uint64_t senderID = SMGetSenderID(hidEvent);
+    CFRelease(hidEvent);
+    return senderID;
+}
+
 static bool SMLoadOptionalSymbols(SMLoader *loader) {
     SMLoadOptionalSymbol(
         loader->framework, "MTDeviceCreateList",
@@ -151,6 +203,10 @@ static bool SMLoadOptionalSymbols(SMLoader *loader) {
     SMLoadOptionalSymbol(
         loader->framework, "MTDeviceIsBuiltIn",
         &loader->isBuiltIn, sizeof(loader->isBuiltIn)
+    );
+    SMLoadOptionalSymbol(
+        loader->framework, "MTDeviceGetService",
+        &loader->getService, sizeof(loader->getService)
     );
     return true;
 }
@@ -238,6 +294,33 @@ static bool SMDimensionsAreValid(
         && *width <= 1000000 && *height <= 1000000;
 }
 
+/// Do all registry access here, never from the event tap or frame callback.
+static void SMReadServiceIdentity(SMDeviceSlot *slot) {
+    SMPrivateMTDeviceGetService getService = slot->bridge->loader.getService;
+    if (getService == NULL) {
+        return;
+    }
+    io_service_t service = getService(slot->device);
+    if (!service || IORegistryEntryGetRegistryEntryID(
+        service, &slot->info.deviceID
+    ) != KERN_SUCCESS) {
+        slot->info.deviceID = 0;
+        return;
+    }
+    io_registry_entry_t parent = IO_OBJECT_NULL;
+    if (IORegistryEntryGetParentEntry(service, kIOServicePlane, &parent)
+        != KERN_SUCCESS) {
+        return;
+    }
+    uint64_t sender = 0;
+    if (IOObjectConformsTo(parent, "IOHIDEventService")
+        && IORegistryEntryGetRegistryEntryID(parent, &sender) == KERN_SUCCESS) {
+        slot->hidServiceID = sender;
+        slot->info.senderID = sender;
+    }
+    IOObjectRelease(parent);
+}
+
 static void SMFillSlot(
     SMTrackpadBridge *bridge,
     SMDeviceSlot *slot,
@@ -248,20 +331,32 @@ static void SMFillSlot(
 ) {
     slot->bridge = bridge;
     slot->device = device;
-    slot->surfaceAspect = (double)height / (double)width;
-    slot->kind = SMTrackpadDeviceKindTrackpad;
+    slot->info.surfaceAspect = (double)height / (double)width;
+    slot->info.kind = SMTrackpadDeviceKindTrackpad;
+    SMReadServiceIdentity(slot);
     if (classify && bridge->loader.isBuiltIn != NULL
         && bridge->loader.getFamilyID != NULL) {
         int32_t family = 0;
         if (bridge->loader.getFamilyID(device, &family) != 0) {
             family = 0;
         }
-        slot->kind = SMTrackpadClassifyDevice(
+        slot->info.kind = SMTrackpadClassifyDevice(
             bridge->loader.isBuiltIn(device),
             family,
             width,
             height
         );
+    }
+    // Never authorize the same sender for two sensors.
+    for (size_t i = 0; i < bridge->slotCount; ++i) {
+        SMTrackpadDeviceInfo *other = &bridge->slots[i].info;
+        if (other->deviceID == slot->info.deviceID) {
+            slot->info.deviceID = 0;
+        }
+        if (bridge->slots[i].hidServiceID == slot->hidServiceID) {
+            other->senderID = 0;
+            slot->info.senderID = 0;
+        }
     }
 }
 
@@ -290,13 +385,15 @@ static bool SMEnumerateDevices(
         CFArrayRef list = bridge->loader.createList();
         if (list == NULL) {
             return SMFail(
-                error, SMTrackpadBridgeErrorCodeDeviceUnavailable, 0, NULL
+                error, SMTrackpadBridgeErrorCodeResourceUnavailable, 0,
+                "device-list"
             );
         }
         bridge->deviceList = list;
         CFIndex count = CFArrayGetCount(list);
         if (count > SMMaximumDeviceCount) {
             count = SMMaximumDeviceCount;
+            bridge->warning = SMTrackpadBridgeErrorCodeResourceUnavailable;
         }
         if (count <= 0) {
             return SMFail(
@@ -324,6 +421,7 @@ static bool SMEnumerateDevices(
                     &height,
                     &status
                 )) {
+                bridge->warning = SMTrackpadBridgeErrorCodeInvalidDimensions;
                 continue;
             }
             SMFillSlot(
@@ -338,7 +436,7 @@ static bool SMEnumerateDevices(
         }
         if (bridge->slotCount == 0) {
             return SMFail(
-                error, SMTrackpadBridgeErrorCodeDeviceUnavailable, 0, NULL
+                error, SMTrackpadBridgeErrorCodeInvalidDimensions, status, NULL
             );
         }
         return true;
@@ -445,6 +543,58 @@ size_t SMTrackpadBridgeDeviceCount(SMTrackpadBridge *bridge) {
     return bridge == NULL ? 0 : bridge->slotCount;
 }
 
+SMTrackpadBridgeErrorCode SMTrackpadBridgeWarning(SMTrackpadBridge *bridge) {
+    return bridge->warning;
+}
+
+static void SMPublishSlot(SMDeviceSlot *slot) {
+    pthread_mutex_lock(&SMSlotLock);
+    slot->token = ++SMNextToken;
+    // Legacy systems without a service still need disjoint contact streams.
+    // This ID lasts until the next topology reset and is not a HID sender.
+    if (!slot->info.deviceID) {
+        slot->info.deviceID = UINT64_MAX - slot->token;
+    }
+    slot->next = SMActiveSlots;
+    SMActiveSlots = slot;
+    pthread_mutex_unlock(&SMSlotLock);
+}
+
+static void SMRetireSlot(SMDeviceSlot *slot) {
+    pthread_mutex_lock(&SMSlotLock);
+    SMDeviceSlot **current = &SMActiveSlots;
+    while (*current && *current != slot) {
+        current = &(*current)->next;
+    }
+    if (*current == slot) {
+        *current = slot->next;
+    }
+    pthread_mutex_unlock(&SMSlotLock);
+    if (slot->registered) {
+        slot->bridge->loader.stop(slot->device);
+        if (!slot->bridge->loader.unregisterCallback(slot->device, SMPrivateFrameCallback)) {
+            os_log_error(OS_LOG_DEFAULT, "Multitouch callback unregister failed");
+        }
+        slot->registered = false;
+    }
+}
+
+static bool SMStartSlot(SMDeviceSlot *slot) {
+    SMLoader *loader = &slot->bridge->loader;
+    SMPublishSlot(slot);
+    slot->registered = loader->registerCallback(
+        slot->device, SMPrivateFrameCallback, (void *)slot->token
+    );
+    if (slot->registered) {
+        loader->start(slot->device, 0);
+        if (loader->isRunning(slot->device)) {
+            return true;
+        }
+    }
+    SMRetireSlot(slot);
+    return false;
+}
+
 static void SMDeactivateCallbacks(SMTrackpadBridge *bridge) {
     pthread_mutex_lock(&bridge->callbackLock);
     bridge->acceptingCallbacks = false;
@@ -486,29 +636,15 @@ bool SMTrackpadBridgeStart(
     bridge->frameCallback = frameCallback;
     bridge->failureCallback = failureCallback;
     bridge->callbackContext = context;
-    bridge->acceptingCallbacks = true;
     pthread_mutex_unlock(&bridge->callbackLock);
 
     size_t runningCount = 0;
     for (size_t index = 0; index < bridge->slotCount; index += 1) {
-        SMDeviceSlot *slot = &bridge->slots[index];
-        bridge->loader.registerCallback(
-            slot->device,
-            SMPrivateFrameCallback,
-            slot
-        );
-        slot->registered = true;
-        bridge->loader.start(slot->device, 0);
-        if (bridge->loader.isRunning(slot->device)) {
+        if (SMStartSlot(&bridge->slots[index])) {
             runningCount += 1;
-            continue;
+        } else {
+            bridge->warning = SMTrackpadBridgeErrorCodeStartFailed;
         }
-        // One device failing to start must not take the others down.
-        bridge->loader.unregisterCallback(
-            slot->device,
-            SMPrivateFrameCallback
-        );
-        slot->registered = false;
     }
     if (runningCount == 0) {
         SMDeactivateCallbacks(bridge);
@@ -521,6 +657,9 @@ bool SMTrackpadBridgeStart(
         );
     }
     bridge->started = true;
+    pthread_mutex_lock(&bridge->callbackLock);
+    bridge->acceptingCallbacks = true;
+    pthread_mutex_unlock(&bridge->callbackLock);
     pthread_mutex_unlock(&bridge->lifecycleLock);
     return true;
 }
@@ -539,12 +678,7 @@ void SMTrackpadBridgeStop(SMTrackpadBridge *bridge) {
             if (!slot->registered) {
                 continue;
             }
-            bridge->loader.stop(slot->device);
-            bridge->loader.unregisterCallback(
-                slot->device,
-                SMPrivateFrameCallback
-            );
-            slot->registered = false;
+            SMRetireSlot(slot);
         }
         bridge->started = false;
     }
@@ -664,20 +798,21 @@ static void SMPrivateFrameCallback(
     size_t frame,
     void *refcon
 ) {
-    (void)device;
     (void)frame;
-    SMDeviceSlot *slot = refcon;
-    SMTrackpadBridge *bridge = slot != NULL ? slot->bridge : NULL;
     SMTrackpadFrameCallback frameCallback = NULL;
     SMTrackpadFailureCallback failureCallback = NULL;
     void *context = NULL;
-    if (bridge == NULL
-        || !SMBeginCallback(
-            bridge,
-            &frameCallback,
-            &failureCallback,
-            &context
-        )) {
+    pthread_mutex_lock(&SMSlotLock);
+    SMDeviceSlot *slot = SMActiveSlots;
+    while (slot && slot->token != (uintptr_t)refcon) {
+        slot = slot->next;
+    }
+    SMTrackpadBridge *bridge = slot && slot->device == device ? slot->bridge : NULL;
+    bool accepted = bridge && SMBeginCallback(
+        bridge, &frameCallback, &failureCallback, &context
+    );
+    pthread_mutex_unlock(&SMSlotLock);
+    if (!accepted) {
         return;
     }
 
@@ -708,8 +843,7 @@ static void SMPrivateFrameCallback(
     }
     frameCallback(
         context,
-        slot->kind,
-        slot->surfaceAspect,
+        slot->info,
         timestamp,
         contacts,
         contactCount

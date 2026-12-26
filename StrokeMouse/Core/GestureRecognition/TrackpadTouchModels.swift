@@ -33,6 +33,11 @@ struct TrackpadTouchFrame: Equatable, Sendable {
     let timestamp: TimeInterval
     let contacts: [TrackpadTouchContact]
     let device: MultitouchDeviceKind
+    /// Nonzero on live frames. A topology change always ends a sequence,
+    /// even when the same physical device returns with the same ID.
+    let deviceID: UInt64
+    /// Registry ID of the device's HID event service, when independently known.
+    let senderID: UInt64?
     /// Sensor surface height divided by width.
     let surfaceAspect: CGFloat
     /// Contacts that are parked and take no part in the current gesture;
@@ -43,12 +48,16 @@ struct TrackpadTouchFrame: Equatable, Sendable {
         timestamp: TimeInterval,
         contacts: [TrackpadTouchContact],
         device: MultitouchDeviceKind = .trackpad,
+        deviceID: UInt64 = 0,
+        senderID: UInt64? = nil,
         surfaceAspect: CGFloat = 1,
         restingContacts: [TrackpadTouchContact] = []
     ) {
         self.timestamp = timestamp
         self.contacts = contacts
         self.device = device
+        self.deviceID = deviceID
+        self.senderID = senderID
         self.surfaceAspect = surfaceAspect
         self.restingContacts = restingContacts
     }

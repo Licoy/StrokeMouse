@@ -3,6 +3,39 @@ import XCTest
 @testable import StrokeMouse
 
 final class MultitouchSupportAdapterTests: XCTestCase {
+    func testStopAndRestartDiscardOldDeviceChangesAndTheirFrames() throws {
+        let source = TestMultitouchFrameSource()
+        let delivery = DispatchQueue(label: "MultitouchSupportAdapterTests.deviceGeneration")
+        let adapter = MultitouchSupportAdapter(source: source, deliveryQueue: delivery)
+        let changes = LockedValue<[MultitouchDeviceState]>([])
+        let frames = LockedValue<[TimeInterval]>([])
+        func start() throws {
+            try adapter.start(
+                onFrame: { frame in frames.withLock { $0.append(frame.timestamp) } },
+                onDeviceChange: { state in changes.withLock { $0.append(state) } },
+                onFailure: { XCTFail("\($0)") }
+            )
+        }
+        try start()
+        defer { adapter.stop() }
+        let retired = try XCTUnwrap(source.devices)
+        delivery.suspend()
+        retired.didChange(.listening)
+        source.emit(frame(timestamp: 1, x: 0.2))
+        adapter.stop()
+        XCTAssertNil(adapter.deviceState)
+        delivery.resume()
+        try start()
+        source.devices?.didChange(.listening)
+        source.emit(frame(timestamp: 2, x: 0.3))
+        retired.willChange()
+        retired.didChange(.waitingForDevices)
+        delivery.sync {}
+        XCTAssertEqual(adapter.deviceState, .listening)
+        XCTAssertEqual(changes.value, [.listening])
+        XCTAssertEqual(frames.value, [2])
+    }
+
     func testAdapterDeliversFramesInSourceOrder() throws {
         let source = TestMultitouchFrameSource()
         let adapter = MultitouchSupportAdapter(
@@ -246,11 +279,13 @@ private final class TestMultitouchFrameSource: MultitouchSupportFrameSource,
     var startError: MultitouchSupportAdapterError?
     private(set) var startCount = 0
     private(set) var stopCount = 0
+    private(set) var devices: MultitouchDeviceObservation?
     private var onFrame: (@Sendable (TrackpadTouchFrame) -> Void)?
     private var onFailure: (@Sendable (MultitouchSupportAdapterError) -> Void)?
 
     func start(
         onFrame: @escaping @Sendable (TrackpadTouchFrame) -> Void,
+        devices: MultitouchDeviceObservation,
         onFailure: @escaping @Sendable (MultitouchSupportAdapterError) -> Void
     ) throws {
         startCount += 1
@@ -258,6 +293,7 @@ private final class TestMultitouchFrameSource: MultitouchSupportFrameSource,
             throw startError
         }
         self.onFrame = onFrame
+        self.devices = devices
         self.onFailure = onFailure
     }
 
@@ -265,6 +301,7 @@ private final class TestMultitouchFrameSource: MultitouchSupportFrameSource,
         guard onFrame != nil || onFailure != nil else { return }
         stopCount += 1
         onFrame = nil
+        devices = nil
         onFailure = nil
     }
 

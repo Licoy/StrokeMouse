@@ -2,7 +2,7 @@ import Foundation
 import IOKit
 
 protocol MultitouchDeviceMonitoring: AnyObject, Sendable {
-    func start()
+    func start() throws
     func stop()
 }
 
@@ -24,11 +24,13 @@ final class MultitouchDeviceMonitor: MultitouchDeviceMonitoring,
     private let ioQueue = DispatchQueue(
         label: "com.strokemouse.app.multitouch.device-monitor"
     )
+    private let ioQueueKey = DispatchSpecificKey<Void>()
     private let callbackQueue = DispatchQueue(
         label: "com.strokemouse.app.multitouch.device-monitor.callback"
     )
     private let stateLock = NSLock()
     private var isRunning = false
+    private var changeRevision: UInt64 = 0
     private var pendingChange: DispatchWorkItem?
     private var port: IONotificationPortRef?
     private var iterators: [io_iterator_t] = []
@@ -40,31 +42,41 @@ final class MultitouchDeviceMonitor: MultitouchDeviceMonitoring,
     ) {
         self.debounce = debounce
         self.onChange = onChange
+        ioQueue.setSpecific(key: ioQueueKey, value: ())
     }
 
-    func start() {
-        stateLock.lock()
-        guard !isRunning else {
-            stateLock.unlock()
-            return
+    func start() throws {
+        try ioQueue.sync {
+            guard !isRunning else { return }
+            do {
+                try armNotifications()
+            } catch {
+                disarmNotifications()
+                throw error
+            }
+            stateLock.withLock { isRunning = true }
         }
-        isRunning = true
-        stateLock.unlock()
-        ioQueue.sync { armNotifications() }
     }
 
     /// Never waits for `onChange`, so it is safe under the caller's own lock.
     func stop() {
-        stateLock.lock()
-        guard isRunning else {
-            stateLock.unlock()
-            return
+        // The IOKit callback may release the last reference on ioQueue.
+        if DispatchQueue.getSpecific(key: ioQueueKey) != nil {
+            stopOnIOQueue()
+        } else {
+            ioQueue.sync { stopOnIOQueue() }
         }
-        isRunning = false
-        pendingChange?.cancel()
-        pendingChange = nil
-        stateLock.unlock()
-        ioQueue.sync { disarmNotifications() }
+    }
+
+    private func stopOnIOQueue() {
+        guard isRunning else { return }
+        stateLock.withLock {
+            isRunning = false
+            changeRevision &+= 1
+            pendingChange?.cancel()
+            pendingChange = nil
+        }
+        disarmNotifications()
     }
 
     /// Entry point for every device-set notification; also the injection
@@ -74,12 +86,15 @@ final class MultitouchDeviceMonitor: MultitouchDeviceMonitoring,
         defer { stateLock.unlock() }
         guard isRunning else { return }
         pendingChange?.cancel()
+        changeRevision &+= 1
+        let revision = changeRevision
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            self.stateLock.lock()
-            let shouldFire = self.isRunning
-            self.pendingChange = nil
-            self.stateLock.unlock()
+            let shouldFire = self.stateLock.withLock {
+                guard self.isRunning, self.changeRevision == revision else { return false }
+                self.pendingChange = nil
+                return true
+            }
             if shouldFire {
                 self.onChange()
             }
@@ -94,35 +109,40 @@ final class MultitouchDeviceMonitor: MultitouchDeviceMonitoring,
 
     // MARK: IOKit (ioQueue only)
 
-    private func armNotifications() {
+    private func armNotifications() throws {
         guard let port = IONotificationPortCreate(kIOMainPortDefault) else {
-            return
+            throw MultitouchSupportAdapterError.resourceUnavailable("notification-port")
         }
+        self.port = port
         IONotificationPortSetDispatchQueue(port, ioQueue)
         let context = Unmanaged.passRetained(NotificationContext())
+        self.context = context
         context.takeUnretainedValue().monitor = self
 
-        var armed: [io_iterator_t] = []
         for notification in [kIOFirstMatchNotification, kIOTerminatedNotification] {
+            guard let matching = IOServiceMatching("AppleMultitouchDevice") else {
+                throw MultitouchSupportAdapterError.resourceUnavailable("device-matching")
+            }
             var iterator: io_iterator_t = 0
             let status = IOServiceAddMatchingNotification(
                 port,
                 notification,
-                IOServiceMatching("AppleMultitouchDevice"),
+                matching,
                 multitouchDeviceNotificationCallback,
                 context.toOpaque(),
                 &iterator
             )
-            guard status == KERN_SUCCESS else { continue }
+            guard status == KERN_SUCCESS, iterator != IO_OBJECT_NULL else {
+                throw MultitouchSupportAdapterError.resourceUnavailable(
+                    "notification-\(notification)-\(status)"
+                )
+            }
             // Draining is what arms the notification; devices that already
             // exist at this point are not a change.
             Self.drain(iterator)
-            armed.append(iterator)
+            iterators.append(iterator)
         }
         context.takeUnretainedValue().isPrimed = true
-        self.port = port
-        self.iterators = armed
-        self.context = context
     }
 
     private func disarmNotifications() {
