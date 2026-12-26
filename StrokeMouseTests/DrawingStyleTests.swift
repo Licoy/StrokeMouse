@@ -6,6 +6,7 @@ final class DrawingStyleTests: XCTestCase {
     private var previousShowMatchToast: Any?
     private var previousShowMissToast: Any?
     private var previousShowLiveMismatch: Any?
+    private var previousHUDColorMode: Any?
     private var previousMismatchColor: Any?
     private var previousShowLiveMatchHint: Any?
 
@@ -20,6 +21,7 @@ final class DrawingStyleTests: XCTestCase {
         previousShowLiveMismatch = defaults.object(
             forKey: PreferenceKey.showLiveMismatchFeedback
         )
+        previousHUDColorMode = defaults.object(forKey: PreferenceKey.hudColorMode)
         previousMismatchColor = defaults.object(
             forKey: PreferenceKey.hudMismatchLineColor
         )
@@ -27,6 +29,7 @@ final class DrawingStyleTests: XCTestCase {
         defaults.removeObject(forKey: PreferenceKey.showMatchToast)
         defaults.removeObject(forKey: PreferenceKey.showMissToast)
         defaults.removeObject(forKey: PreferenceKey.showLiveMismatchFeedback)
+        defaults.removeObject(forKey: PreferenceKey.hudColorMode)
         previousShowLiveMatchHint = defaults.object(
             forKey: PreferenceKey.showLiveMatchHint
         )
@@ -39,6 +42,7 @@ final class DrawingStyleTests: XCTestCase {
         restore(previousShowMatchToast, key: PreferenceKey.showMatchToast)
         restore(previousShowMissToast, key: PreferenceKey.showMissToast)
         restore(previousShowLiveMismatch, key: PreferenceKey.showLiveMismatchFeedback)
+        restore(previousHUDColorMode, key: PreferenceKey.hudColorMode)
         restore(previousMismatchColor, key: PreferenceKey.hudMismatchLineColor)
         restore(previousShowLiveMatchHint, key: PreferenceKey.showLiveMatchHint)
         super.tearDown()
@@ -82,7 +86,24 @@ final class DrawingStyleTests: XCTestCase {
     }
 
     func testLiveMismatchFeedbackDefaultsOff() {
-        XCTAssertFalse(DrawingStyle.showLiveMismatchFeedback)
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: PreferenceKey.showLiveMismatchFeedback))
+        XCTAssertEqual(DrawingStyle.hudColorMode, .fixed)
+    }
+
+    func testColorModeHonorsLegacyChoiceUntilExplicitlyChanged() {
+        let defaults = UserDefaults.standard
+        defaults.set(false, forKey: PreferenceKey.showLiveMismatchFeedback)
+        XCTAssertEqual(DrawingStyle.hudColorMode, .fixed)
+        defaults.set(true, forKey: PreferenceKey.showLiveMismatchFeedback)
+        XCTAssertEqual(DrawingStyle.hudColorMode, .viability)
+
+        DrawingStyle.mismatchLineColorHex = "#FBFCFDFF"
+        for mode in HUDColorMode.allCases {
+            DrawingStyle.hudColorMode = mode
+            XCTAssertEqual(DrawingStyle.hudColorMode, mode)
+            XCTAssertEqual(defaults.bool(forKey: PreferenceKey.showLiveMismatchFeedback), mode != .fixed)
+            XCTAssertEqual(DrawingStyle.mismatchLineColorHex, "#FBFCFDFF")
+        }
     }
 
     func testLiveMatchHintDefaultsOn() {

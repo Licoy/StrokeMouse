@@ -11,15 +11,15 @@ final class GestureHUDController {
     private var pathViews: [GesturePathView] = []
     private var isVisible = false
     private var strokeStyle = DrawingStyle.snapshot()
+    private var mismatchLineColor = DrawingStyle.mismatchLineNSColor
 
     private init() {}
 
-    /// - Parameter lineColorOverride: When non-nil, replaces the configured trail color
-    ///   (used for live mismatch feedback). Start-point color is unchanged.
+    /// - Parameter usesMismatchColor: Change only the trail, keeping the start point intact.
     /// - Parameter badge: Short label drawn beside the stroke head.
     func showPath(
         _ points: [CGPoint],
-        lineColorOverride: NSColor? = nil,
+        usesMismatchColor: Bool = false,
         badge: String? = nil
     ) {
         // points are AppKit global coordinates (origin bottom-left of primary screen space).
@@ -33,8 +33,9 @@ final class GestureHUDController {
             // every 120 Hz sample.
             ensureWindows()
             strokeStyle = DrawingStyle.snapshot()
+            mismatchLineColor = DrawingStyle.mismatchLineNSColor
         }
-        let style = lineColorOverride.map(strokeStyle.withLineColor) ?? strokeStyle
+        let style = usesMismatchColor ? strokeStyle.withLineColor(mismatchLineColor) : strokeStyle
         for (window, view) in zip(windows, pathViews) {
             let origin = window.frame.origin
             view.update(

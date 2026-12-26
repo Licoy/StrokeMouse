@@ -129,17 +129,15 @@ final class GestureRuntime {
         let origin: CGPoint
         let recognitionPolicy: GestureRecognitionPolicy
         let showsHUD: Bool
-        let showsLiveMismatchFeedback: Bool
-        let showsLiveMatchHint: Bool
+        var feedback: LiveGestureMatch.Feedback
+        var canShowHUD: Bool { showsHUD && mode == .normal && !combinationTriggered }
         /// False when only button mappings can answer this press: the click
         /// runs the mapping however far the pointer moved.
         let tracksPath: Bool
         var mode: SessionMode
         var path: [CGPoint]
         var isDrawing: Bool
-        var liveHysteresis: LiveGestureViability.Hysteresis
         let liveMatchID: UInt64
-        var liveMatch = LiveGestureMatch.Tracker()
         /// One live match runs at a time; a tick during it re-runs on the
         /// latest path once it lands.
         var liveMatchInFlight = false
@@ -253,7 +251,7 @@ final class GestureRuntime {
         minimumStrokeDistance: Constants.defaultMinStrokeDistance,
         pathMatchThreshold: Constants.freePathMatchThreshold,
         showsHUD: true,
-        showsLiveMismatchFeedback: false,
+        hudColorMode: .fixed,
         directTrackpadEnabled: true
     )
     private var drawSession: DrawSession?
@@ -1472,38 +1470,28 @@ final class GestureRuntime {
         let tracksPath = mode == .diagnostic || targeted.contains {
             $0.profile.input.recognitionDrawing != nil
         }
-        let preparedTemplates = targeted.flatMap { item -> [TemplateMatcher.PreparedPath] in
-            guard let drawn = item.profile.input.recognitionDrawing else { return [] }
-            let paths = drawn.allPaths.map { $0.map(\.cgPoint) }
-            guard paths.allSatisfy({ $0.count >= 2 }) else { return [] }
-            return GestureTemplateCache.shared.preparedPaths(
-                id: item.profile.id,
-                paths: paths
-            )
-        }
+        let feedback = LiveGestureMatch.Feedback(
+            colorMode: frozenConfiguration.hudColorMode,
+            showsHint: frozenConfiguration.showsLiveMatchHint
+        )
+        let needsTemplates = frozenConfiguration.showsHUD && mode == .normal && feedback.needsViability
         nextLiveMatchID &+= 1
         drawSession = DrawSession(
             source: source,
             revision: frozenConfiguration.revision,
             targeted: targeted,
-            preparedTemplates: preparedTemplates,
+            preparedTemplates: needsTemplates ? Self.viabilityTemplates(for: targeted) : [],
             clickQuartzLocation: clickQuartzLocation,
             origin: point,
             recognitionPolicy: recognitionPolicy(
                 for: frozenConfiguration
             ),
-            showsHUD: frozenConfiguration.showsHUD && mode == .normal,
-            showsLiveMismatchFeedback: frozenConfiguration.showsLiveMismatchFeedback
-                && frozenConfiguration.showsHUD
-                && mode == .normal,
-            showsLiveMatchHint: frozenConfiguration.showsLiveMatchHint
-                && frozenConfiguration.showsHUD
-                && mode == .normal,
+            showsHUD: frozenConfiguration.showsHUD,
+            feedback: feedback,
             tracksPath: tracksPath,
             mode: mode,
             path: [point],
             isDrawing: false,
-            liveHysteresis: LiveGestureViability.Hysteresis(),
             liveMatchID: nextLiveMatchID,
             samplesSinceLiveEval: 0
         )
@@ -1584,8 +1572,8 @@ final class GestureRuntime {
         {
             session.isDrawing = true
         }
-        if session.showsLiveMismatchFeedback || session.showsLiveMatchHint,
-           session.isDrawing
+        if session.canShowHUD, session.isDrawing,
+           session.feedback.needsViability || session.feedback.needsMatch
         {
             session.samplesSinceLiveEval += 1
             let n = max(1, Constants.liveViabilityEvalEveryNSamples)
@@ -1601,20 +1589,34 @@ final class GestureRuntime {
         showDrawHUD(session)
     }
 
+    private static func viabilityTemplates(
+        for targeted: [TargetedGesture]
+    ) -> [TemplateMatcher.PreparedPath] {
+        targeted.flatMap { item -> [TemplateMatcher.PreparedPath] in
+            guard let drawn = item.profile.input.recognitionDrawing else { return [] }
+            let paths = drawn.allPaths.map { $0.map(\.cgPoint) }
+            guard paths.allSatisfy({ $0.count >= 2 }) else { return [] }
+            return GestureTemplateCache.shared.preparedPaths(
+                id: item.profile.id,
+                paths: paths
+            )
+        }
+    }
+
     private func evaluateLiveFeedback(_ session: inout DrawSession) {
-        if session.showsLiveMismatchFeedback {
+        if session.feedback.needsViability {
             let observed = LiveGestureViability.evaluate(
                 path: session.path,
                 preparedTemplates: session.preparedTemplates,
                 minimumPathLength: session.recognitionPolicy.minimumPathLength,
                 matchThreshold: session.recognitionPolicy.matchThreshold
             )
-            session.liveHysteresis = LiveGestureViability.applyHysteresis(
-                current: session.liveHysteresis,
+            session.feedback.viability = LiveGestureViability.applyHysteresis(
+                current: session.feedback.viability,
                 observed: observed
             )
         }
-        if session.showsLiveMatchHint {
+        if session.feedback.needsMatch {
             if session.liveMatchInFlight {
                 session.liveMatchStale = true
             } else {
@@ -1649,12 +1651,12 @@ final class GestureRuntime {
         // a combination, must not bring the HUD back.
         guard var session = drawSession,
               session.liveMatchID == id,
-              !session.combinationTriggered
+              session.canShowHUD
         else {
             return
         }
         session.liveMatchInFlight = false
-        session.liveMatch.observe(accepted)
+        session.feedback.tracker.observe(accepted)
         if session.liveMatchStale {
             startLiveMatch(&session)
         }
@@ -1663,23 +1665,13 @@ final class GestureRuntime {
     }
 
     private func showDrawHUD(_ session: DrawSession) {
-        guard session.showsHUD,
-              session.mode == .normal,
-              session.path.count >= 2
-        else {
-            return
-        }
-        let showsMismatch = session.showsLiveMismatchFeedback
-            && session.isDrawing
-            && session.liveHysteresis.state == .unlikely
-        let liveMatch = session.liveMatch.shownProfileID.flatMap { id in
+        guard session.canShowHUD, session.path.count >= 2 else { return }
+        let liveMatch = session.feedback.badgeProfileID.flatMap { id in
             session.targeted.first { $0.profile.id == id }?.profile
         }
         GestureHUDController.shared.showPath(
             session.path,
-            lineColorOverride: showsMismatch
-                ? DrawingStyle.mismatchLineNSColor
-                : nil,
+            usesMismatchColor: session.feedback.usesMismatchColor,
             badge: LiveGestureMatch.badge(
                 for: liveMatch,
                 chordClicked: session.chordClicked

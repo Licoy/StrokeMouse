@@ -2,6 +2,30 @@ import AppKit
 import Foundation
 import SwiftUI
 
+enum HUDColorMode: String, CaseIterable, Codable, Sendable {
+    case fixed
+    case viability
+    case liveMatch
+
+    init(legacyFeedback: Bool) {
+        self = legacyFeedback ? .viability : .fixed
+    }
+
+    static func load(from defaults: UserDefaults) -> Self {
+        if let raw = defaults.string(forKey: PreferenceKey.hudColorMode) {
+            if let mode = Self(rawValue: raw) { return mode }
+            NSLog("Invalid HUD color mode, using the previous feedback setting")
+        }
+        return Self(legacyFeedback: defaults.bool(forKey: PreferenceKey.showLiveMismatchFeedback))
+    }
+
+    func save(to defaults: UserDefaults) {
+        defaults.set(rawValue, forKey: PreferenceKey.hudColorMode)
+        // Older releases only support opting in to viability feedback.
+        defaults.set(self != .fixed, forKey: PreferenceKey.showLiveMismatchFeedback)
+    }
+}
+
 /// User-configurable stroke style for live HUD and pattern previews.
 enum DrawingStyle {
     static var showHUD: Bool {
@@ -95,14 +119,9 @@ enum DrawingStyle {
         set { UserDefaults.standard.set(newValue, forKey: PreferenceKey.showMissToast) }
     }
 
-    /// Live trail color feedback while drawing. Default off (opt-in).
-    static var showLiveMismatchFeedback: Bool {
-        get {
-            UserDefaults.standard.bool(forKey: PreferenceKey.showLiveMismatchFeedback)
-        }
-        set {
-            UserDefaults.standard.set(newValue, forKey: PreferenceKey.showLiveMismatchFeedback)
-        }
+    static var hudColorMode: HUDColorMode {
+        get { .load(from: .standard) }
+        set { newValue.save(to: .standard) }
     }
 
     /// Names the gesture releasing now would run beside the stroke head. Default on.
@@ -116,7 +135,7 @@ enum DrawingStyle {
         set { UserDefaults.standard.set(newValue, forKey: PreferenceKey.showLiveMatchHint) }
     }
 
-    /// Trail color when live feedback marks the stroke as unlikely.
+    /// Unrecognized trail color shared by both feedback modes.
     static var mismatchLineColorHex: String {
         get {
             UserDefaults.standard.string(forKey: PreferenceKey.hudMismatchLineColor)

@@ -7,6 +7,26 @@ import Foundation
 /// HUD never names a gesture that releasing at that moment would not run.
 /// Release still re-evaluates the final path; this is display only.
 enum LiveGestureMatch {
+    /// Color and text share a single stable match, but either can be used alone.
+    struct Feedback {
+        let colorMode: HUDColorMode
+        let showsHint: Bool
+        var tracker = Tracker()
+        var viability = LiveGestureViability.Hysteresis()
+
+        var needsMatch: Bool { showsHint || colorMode == .liveMatch }
+        var needsViability: Bool { colorMode == .viability }
+        var badgeProfileID: UUID? { showsHint ? tracker.shownProfileID : nil }
+
+        var usesMismatchColor: Bool {
+            switch colorMode {
+            case .fixed: false
+            case .viability: viability.state == .unlikely
+            case .liveMatch: tracker.shownProfileID == nil
+            }
+        }
+    }
+
     /// Debounces the named gesture so the badge does not flicker while the
     /// stroke passes through a match. A new match must repeat before it is
     /// shown; losing or changing the match clears the badge immediately, so

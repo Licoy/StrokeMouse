@@ -18,7 +18,8 @@ extension PortableSettingsV1 {
             "hudStartPointRadius": .number(hudStartPointRadius),
             "showMatchToast": .bool(showMatchToast),
             "showMissToast": .bool(showMissToast),
-            "showLiveMismatchFeedback": .bool(showLiveMismatchFeedback),
+            // Resolve old and new backups as one choice, never two conflicting settings.
+            "hudColorMode": .string(resolvedHUDColorMode.rawValue),
             "hudMismatchLineColor": .string(hudMismatchLineColor),
         ]
         if let ambiguityResolution {
@@ -59,9 +60,11 @@ extension PortableSettingsV1 {
         result.hudStartPointRadius = try values.number("hudStartPointRadius")
         result.showMatchToast = try values.bool("showMatchToast")
         result.showMissToast = try values.bool("showMissToast")
-        result.showLiveMismatchFeedback = try values.bool(
-            "showLiveMismatchFeedback"
-        )
+        guard let mode = HUDColorMode(rawValue: try values.string("hudColorMode")) else {
+            throw ConfigurationSyncError.invalidStoredConfiguration
+        }
+        result.hudColorMode = mode
+        result.showLiveMismatchFeedback = mode != .fixed
         result.hudMismatchLineColor = try values.string(
             "hudMismatchLineColor"
         )

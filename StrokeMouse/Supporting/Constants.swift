@@ -49,7 +49,7 @@ enum Constants {
     static let defaultHUDLineWidth: CGFloat = 4
     static let defaultHUDStartPointRadius: CGFloat = 7
     static let defaultHUDLineColorHex = "#3B82F6FF" // blue
-    /// Default trail color while live feedback marks the stroke as unlikely.
+    /// Default trail color for unrecognized strokes.
     /// Amber avoids clashing with the fixed red start-point marker.
     static let defaultHUDMismatchLineColorHex = "#F59E0BFF"
 
@@ -122,6 +122,7 @@ enum PreferenceKey {
     static let hudStartPointRadius = "hudStartPointRadius"
     static let showMatchToast = "showMatchToast"
     static let showMissToast = "showMissToast"
+    static let hudColorMode = "hudColorMode"
     static let showLiveMismatchFeedback = "showLiveMismatchFeedback"
     static let showLiveMatchHint = "showLiveMatchHint"
     static let hudMismatchLineColor = "hudMismatchLineColor"

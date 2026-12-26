@@ -33,7 +33,7 @@ final class PortableSettingsTests: XCTestCase {
                 "showGestureHUD", "includeGestureHUDInCaptures",
                 "directTrackpadEnabled", "hudLineColor", "hudLineWidth",
                 "hudShowStartPoint", "hudStartPointRadius", "showMatchToast",
-                "showMissToast", "showLiveMismatchFeedback",
+                "showMissToast", "showLiveMismatchFeedback", "hudColorMode",
                 "hudMismatchLineColor", "showLiveMatchHint",
             ])
         )
@@ -215,6 +215,58 @@ final class PortableSettingsTests: XCTestCase {
         )
     }
 
+    func testLegacyColorModeOverwritesAndMergesAsOneChoice() throws {
+        let defaults = makeDefaults()
+        defer { clear(defaults) }
+        HUDColorMode.liveMatch.save(to: defaults)
+        let local = PortableSettingsV1.capture(from: defaults)
+        let encoded = try JSONEncoder().encode(local)
+        XCTAssertEqual(try JSONDecoder().decode(PortableSettingsV1.self, from: encoded), local)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        object.removeValue(forKey: "hudColorMode")
+        let empty = GestureConfigFile(version: Constants.configVersion, gestures: [])
+
+        for enabled in [false, true] {
+            object["showLiveMismatchFeedback"] = enabled
+            let legacy = try JSONDecoder().decode(
+                PortableSettingsV1.self,
+                from: JSONSerialization.data(withJSONObject: object)
+            )
+            let expected: HUDColorMode = enabled ? .viability : .fixed
+            XCTAssertNil(legacy.hudColorMode)
+            try legacy.apply(to: defaults)
+            XCTAssertEqual(HUDColorMode.load(from: defaults), expected)
+
+            let plan = try BackupMergePlanner.plan(
+                local: empty, backup: empty,
+                localSettings: local.mergeValues, backupSettings: legacy.mergeValues
+            )
+            XCTAssertEqual(plan.settingConflicts.map(\.key), ["hudColorMode"])
+            for choice: BackupSettingConflictDecision in [.keepLocal, .useBackup] {
+                let merged = try plan.resolve(decisions: .init(settings: ["hudColorMode": choice]))
+                try local.replacingMergeValues(merged.settings).apply(to: defaults)
+                let result = choice == .keepLocal ? HUDColorMode.liveMatch : expected
+                XCTAssertEqual(HUDColorMode.load(from: defaults), result)
+                XCTAssertEqual(defaults.bool(forKey: PreferenceKey.showLiveMismatchFeedback), result != .fixed)
+            }
+        }
+    }
+
+    func testRejectsUnknownColorModeOnDecodeAndMerge() throws {
+        let defaults = makeDefaults()
+        defer { clear(defaults) }
+        let settings = PortableSettingsV1.capture(from: defaults)
+        let encoded = try JSONEncoder().encode(settings)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        object["hudColorMode"] = "unknown"
+        let data = try JSONSerialization.data(withJSONObject: object)
+        XCTAssertThrowsError(try JSONDecoder().decode(PortableSettingsV1.self, from: data))
+
+        var values = settings.mergeValues
+        values["hudColorMode"] = .string("unknown")
+        XCTAssertThrowsError(try settings.replacingMergeValues(values))
+    }
+
     func testCaptureDefaultsMissingAmbiguityResolutionToReject() {
         let defaults = makeDefaults()
         defer { clear(defaults) }
@@ -297,7 +349,7 @@ final class PortableSettingsTests: XCTestCase {
         defaults.set(9.0, forKey: PreferenceKey.hudStartPointRadius)
         defaults.set(false, forKey: PreferenceKey.showMatchToast)
         defaults.set(false, forKey: PreferenceKey.showMissToast)
-        defaults.set(true, forKey: PreferenceKey.showLiveMismatchFeedback)
+        HUDColorMode.liveMatch.save(to: defaults)
         defaults.set("#AABBCCDD", forKey: PreferenceKey.hudMismatchLineColor)
         defaults.set(false, forKey: PreferenceKey.showLiveMatchHint)
     }

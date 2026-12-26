@@ -29949,59 +29949,319 @@
         }
       }
     },
-    "general.showLiveMismatchFeedback": {
+    "general.hudColorMode": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Real-time Unrecognized Feedback"
+            "value": "Trail Color Mode"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "实时未识别反馈"
+            "value": "轨迹颜色模式"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "實時未識別反饋"
+            "value": "軌跡顏色模式"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "실시간 미인식 피드백"
+            "value": "궤적 색상 모드"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "リアルタイムの未認識フィードバック"
+            "value": "軌跡の色のモード"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Мгновенный отклик о нераспознавании"
+            "value": "Режим цвета следа"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retour en temps réel si non reconnu"
+            "value": "Mode de couleur du tracé"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Підказка про незбіг під час малювання"
+            "value": "Режим кольору сліду"
           }
         }
       }
     },
-    "general.showLiveMismatchFeedbackHint": {
+    "general.hudColorMode.fixed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixed Color"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定颜色"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定顏色"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "고정 색상"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定色"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Постоянный цвет"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couleur fixe"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сталий колір"
+          }
+        }
+      }
+    },
+    "general.hudColorMode.viability": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Match Likelihood"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匹配可能性"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匹配可能性"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일치 가능성"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一致の見込み"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вероятность совпадения"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Probabilité de correspondance"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Імовірність збігу"
+          }
+        }
+      }
+    },
+    "general.hudColorMode.liveMatch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Match Result"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时匹配结果"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "即時匹配結果"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실시간 일치 결과"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リアルタイムの一致結果"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущий результат распознавания"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Résultat en temps réel"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поточний результат розпізнавання"
+          }
+        }
+      }
+    },
+    "general.hudColorMode.fixedHint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always use the selected line color, whether or not the stroke matches a gesture."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无论是否匹配手势，轨迹始终使用设定的线条颜色"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無論是否匹配手勢，軌跡始終使用設定的線條顏色"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제스처 일치 여부와 관계없이 설정한 선 색상을 사용합니다."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ジェスチャに一致するかどうかにかかわらず、常に設定した線の色を使います。"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цвет линии остаётся выбранным независимо от того, распознан ли жест."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le tracé garde la couleur de trait choisie, même si aucun geste n’est reconnu."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слід завжди має вибраний колір лінії незалежно від того, чи розпізнано жест."
+          }
+        }
+      }
+    },
+    "general.hudColorMode.liveMatchHint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The trail starts in the unrecognized color and uses the line color only while a gesture matches consistently. This works even when the live match hint is off."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起笔时使用未识别轨迹颜色，稳定匹配到手势时才使用线条颜色，关闭实时匹配提示后仍会变色"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起筆時使用未識別軌跡顏色，穩定匹配到手勢時才使用線條顏色，關閉實時匹配提示後仍會變色"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "처음에는 미인식 궤적 색상을 사용하고, 제스처가 안정적으로 일치하는 동안에만 선 색상으로 바뀝니다. 실시간 일치 힌트를 꺼도 색상은 바뀝니다."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "描き始めは未認識の軌跡の色を使い、ジェスチャに安定して一致している間だけ線の色に変わります。リアルタイムの一致ヒントをオフにしても色は変わります。"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала след имеет цвет нераспознанной траектории. Цвет линии используется только при устойчивом совпадении с жестом, даже если подсказка о совпадении отключена."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le tracé prend la couleur du trait uniquement tant qu’un geste est reconnu de façon stable. Sinon, il garde la couleur du tracé non reconnu, même si l’indication en temps réel est désactivée."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спочатку слід має колір нерозпізнаного жесту. Колір лінії використовується лише за стійкого збігу з жестом, навіть коли підказку про збіг вимкнено."
+          }
+        }
+      }
+    },
+    "general.hudColorMode.viabilityHint": {
       "localizations": {
         "en": {
           "stringUnit": {

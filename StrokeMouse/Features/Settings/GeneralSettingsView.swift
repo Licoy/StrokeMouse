@@ -23,7 +23,7 @@ struct GeneralSettingsView: View {
     @AppStorage(PreferenceKey.hudStartPointRadius) private var startPointRadius = Double(Constants.defaultHUDStartPointRadius)
     @AppStorage(PreferenceKey.showMatchToast) private var showMatchToast = true
     @AppStorage(PreferenceKey.showMissToast) private var showMissToast = true
-    @AppStorage(PreferenceKey.showLiveMismatchFeedback) private var showLiveMismatchFeedback = false
+    @AppStorage(PreferenceKey.hudColorMode) private var hudColorMode = DrawingStyle.hudColorMode
     @AppStorage(PreferenceKey.showLiveMatchHint) private var showLiveMatchHint = true
     @AppStorage(PreferenceKey.hudMismatchLineColor) private var mismatchLineColorHex = Constants.defaultHUDMismatchLineColorHex
     @AppStorage(PreferenceKey.automaticallyChecksForUpdates) private var automaticallyChecksForUpdates = true
@@ -203,16 +203,17 @@ struct GeneralSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Toggle(
-                    L10n.string("general.showLiveMismatchFeedback"),
-                    isOn: $showLiveMismatchFeedback
-                )
+                Picker(L10n.string("general.hudColorMode"), selection: $hudColorMode) {
+                    ForEach(HUDColorMode.allCases, id: \.self) { mode in
+                        Text(L10n.string("general.hudColorMode.\(mode.rawValue)")).tag(mode)
+                    }
+                }
                 .disabled(!showGestureHUD)
-                .onChange(of: showLiveMismatchFeedback) { _, newValue in
-                    appState.updateShowLiveMismatchFeedback(newValue)
+                .onChange(of: hudColorMode) { _, newValue in
+                    appState.updateHUDColorMode(newValue)
                 }
 
-                Text(L10n.string("general.showLiveMismatchFeedbackHint"))
+                Text(L10n.string("general.hudColorMode.\(hudColorMode.rawValue)Hint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -221,7 +222,7 @@ struct GeneralSettingsView: View {
                     selection: $mismatchLineColor,
                     supportsOpacity: true
                 )
-                .disabled(!showGestureHUD || !showLiveMismatchFeedback)
+                .disabled(!showGestureHUD || hudColorMode == .fixed)
                 .onChange(of: mismatchLineColor) { _, newValue in
                     DrawingStyle.mismatchLineSwiftUIColor = newValue
                     mismatchLineColorHex = DrawingStyle.mismatchLineColorHex
@@ -235,7 +236,7 @@ struct GeneralSettingsView: View {
                         lineWidth: lineWidth,
                         showStart: showStartPoint,
                         startRadius: startPointRadius,
-                        mismatchLineColor: showLiveMismatchFeedback ? mismatchLineColor : nil
+                        mismatchLineColor: hudColorMode == .fixed ? nil : mismatchLineColor
                     )
                     .frame(height: 48)
                     .frame(maxWidth: .infinity)
@@ -388,7 +389,6 @@ struct GeneralSettingsView: View {
             mismatchLineColor = DrawingStyle.mismatchLineSwiftUIColor
             showMatchToast = DrawingStyle.showMatchToast
             showMissToast = DrawingStyle.showMissToast
-            showLiveMismatchFeedback = DrawingStyle.showLiveMismatchFeedback
             showLiveMatchHint = DrawingStyle.showLiveMatchHint
             automaticallyChecksForUpdates = appState.updaterService.automaticallyChecksForUpdates
             hideMenuBarIcon = appState.prefersHideMenuBarIcon
@@ -496,13 +496,13 @@ struct GeneralSettingsView: View {
         startPointRadius = Double(Constants.defaultHUDStartPointRadius)
         lineColorHex = Constants.defaultHUDLineColorHex
         lineColor = DrawingStyle.lineSwiftUIColor
-        showLiveMismatchFeedback = false
+        hudColorMode = .fixed
         showLiveMatchHint = true
         mismatchLineColorHex = Constants.defaultHUDMismatchLineColorHex
         DrawingStyle.mismatchLineColorHex = Constants.defaultHUDMismatchLineColorHex
         mismatchLineColor = DrawingStyle.mismatchLineSwiftUIColor
         appState.updateShowGestureHUD(true)
-        appState.updateShowLiveMismatchFeedback(false)
+        appState.updateHUDColorMode(.fixed)
         appState.updateShowLiveMatchHint(true)
     }
 }

@@ -22,12 +22,18 @@ struct PortableSettingsV1: Codable, Equatable, Sendable {
     var showMatchToast: Bool
     var showMissToast: Bool
     var showLiveMismatchFeedback: Bool
+    /// Older backups only carry the opt-in flag.
+    var hudColorMode: HUDColorMode?
+    var resolvedHUDColorMode: HUDColorMode {
+        hudColorMode ?? HUDColorMode(legacyFeedback: showLiveMismatchFeedback)
+    }
     var hudMismatchLineColor: String
     /// Optional so backups written before this setting existed still decode.
     var showLiveMatchHint: Bool?
 
     static func capture(from defaults: UserDefaults) -> PortableSettingsV1 {
-        PortableSettingsV1(
+        let colorMode = HUDColorMode.load(from: defaults)
+        return PortableSettingsV1(
             minStrokeDistance: positiveDouble(
                 in: defaults,
                 key: PreferenceKey.minStrokeDistance,
@@ -91,9 +97,8 @@ struct PortableSettingsV1: Codable, Equatable, Sendable {
                 key: PreferenceKey.showMissToast,
                 fallback: true
             ),
-            showLiveMismatchFeedback: defaults.bool(
-                forKey: PreferenceKey.showLiveMismatchFeedback
-            ),
+            showLiveMismatchFeedback: colorMode != .fixed,
+            hudColorMode: colorMode,
             hudMismatchLineColor: defaults.string(
                 forKey: PreferenceKey.hudMismatchLineColor
             ) ?? Constants.defaultHUDMismatchLineColorHex,
@@ -200,10 +205,7 @@ struct PortableSettingsV1: Codable, Equatable, Sendable {
         )
         defaults.set(showMatchToast, forKey: PreferenceKey.showMatchToast)
         defaults.set(showMissToast, forKey: PreferenceKey.showMissToast)
-        defaults.set(
-            showLiveMismatchFeedback,
-            forKey: PreferenceKey.showLiveMismatchFeedback
-        )
+        resolvedHUDColorMode.save(to: defaults)
         defaults.set(
             hudMismatchLineColor,
             forKey: PreferenceKey.hudMismatchLineColor

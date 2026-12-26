@@ -390,8 +390,8 @@ final class AppState {
         applyCurrentGestureConfiguration()
     }
 
-    func updateShowLiveMismatchFeedback(_ enabled: Bool) {
-        DrawingStyle.showLiveMismatchFeedback = enabled
+    func updateHUDColorMode(_ mode: HUDColorMode) {
+        DrawingStyle.hudColorMode = mode
         applyCurrentGestureConfiguration()
     }
 
@@ -479,7 +479,7 @@ final class AppState {
                     ) as? Double
                 ),
             showsHUD: DrawingStyle.showHUD,
-            showsLiveMismatchFeedback: DrawingStyle.showLiveMismatchFeedback,
+            hudColorMode: DrawingStyle.hudColorMode,
             showsLiveMatchHint: DrawingStyle.showLiveMatchHint,
             directTrackpadEnabled: defaults.bool(
                 forKey: PreferenceKey.directTrackpadEnabled

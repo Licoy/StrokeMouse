@@ -86,8 +86,7 @@ struct GestureRuntimeConfiguration: Equatable, Sendable {
     var minimumStrokeDistance: CGFloat
     var pathMatchThreshold: Double
     var showsHUD: Bool
-    /// Live trail recolor while drawing when no candidate remains hopeful.
-    var showsLiveMismatchFeedback: Bool
+    var hudColorMode: HUDColorMode
     /// Live HUD badge naming the gesture releasing now would run.
     var showsLiveMatchHint: Bool = false
     var directTrackpadEnabled: Bool

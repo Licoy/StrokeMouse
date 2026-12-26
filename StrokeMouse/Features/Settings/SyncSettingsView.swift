@@ -982,7 +982,7 @@ struct SyncSettingsView: View {
             "hudStartPointRadius": "general.startPointSize",
             "showMatchToast": "general.showMatchToast",
             "showMissToast": "general.showMissToast",
-            "showLiveMismatchFeedback": "general.showLiveMismatchFeedback",
+            "hudColorMode": "general.hudColorMode",
             "showLiveMatchHint": "general.showLiveMatchHint",
             "hudMismatchLineColor": "general.mismatchLineColor",
             "pinnedGestureAppBundleIds": "sync.setting.pinnedApps",
@@ -1003,6 +1003,9 @@ struct SyncSettingsView: View {
                     .locale(appState.resolvedLocale)
             )
         case .string(let value):
+            if key == "hudColorMode", let mode = HUDColorMode(rawValue: value) {
+                return L10n.string("general.hudColorMode.\(mode.rawValue)")
+            }
             if key == "ambiguityResolution",
                let resolution = GestureAmbiguityResolution(rawValue: value)
             {

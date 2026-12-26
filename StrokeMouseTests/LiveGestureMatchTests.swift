@@ -5,6 +5,45 @@ import XCTest
 final class LiveGestureMatchTests: XCTestCase {
     private let policy = GestureRecognitionPolicy.standard(minimumPathLength: 40)
 
+    func testResultColorTracksStableMatchEvenWithBadgeOff() {
+        let first = UUID(), second = UUID()
+        var feedback = LiveGestureMatch.Feedback(colorMode: .liveMatch, showsHint: false)
+        XCTAssertTrue(feedback.needsMatch)
+        XCTAssertFalse(feedback.needsViability)
+        XCTAssertTrue(feedback.usesMismatchColor)
+        feedback.tracker.observe(first)
+        XCTAssertTrue(feedback.usesMismatchColor)
+        feedback.tracker.observe(first)
+        XCTAssertFalse(feedback.usesMismatchColor)
+        XCTAssertNil(feedback.badgeProfileID)
+
+        feedback.tracker.observe(second)
+        XCTAssertTrue(feedback.usesMismatchColor)
+        feedback.tracker.observe(second)
+        XCTAssertFalse(feedback.usesMismatchColor)
+        feedback.tracker.observe(nil)
+        XCTAssertTrue(feedback.usesMismatchColor)
+    }
+
+    func testOnlyRequestedFeedbackIsEvaluated() {
+        for mode in HUDColorMode.allCases {
+            let hidden = LiveGestureMatch.Feedback(colorMode: mode, showsHint: false)
+            XCTAssertEqual(hidden.needsViability, mode == .viability)
+            XCTAssertEqual(hidden.needsMatch, mode == .liveMatch)
+
+            var visible = LiveGestureMatch.Feedback(colorMode: mode, showsHint: true)
+            XCTAssertEqual(visible.needsViability, mode == .viability)
+            XCTAssertTrue(visible.needsMatch)
+            let id = UUID()
+            visible.tracker.observe(id)
+            XCTAssertNil(visible.badgeProfileID)
+            visible.tracker.observe(id)
+            XCTAssertEqual(visible.badgeProfileID, id)
+            visible.viability.state = .unlikely
+            XCTAssertEqual(visible.usesMismatchColor, mode == .viability)
+        }
+    }
+
     func testTrackerShowsMatchOnlyAfterItRepeats() {
         let id = UUID()
         var tracker = LiveGestureMatch.Tracker()
