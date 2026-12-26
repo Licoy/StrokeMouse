@@ -118,6 +118,42 @@ final class L10nTests: XCTestCase {
         }
     }
 
+    func testMagicMouseStringsShipInEverySupportedLocale() throws {
+        let sharedHints = [
+            "trackpad.experimentalWarning", "trackpad.directEnabledHelp",
+            "trackpad.consent.message", "gestureTest.trackpadConsentMessage",
+            "gestureTest.directInstruction", "gestureTest.trackpadWaiting",
+        ]
+        let keys = [
+            "inputKind.magicMouseGesture", "gestures.inputFilter.magicMouse",
+            "editor.input.magicMouse", "gestures.add.magicMouse",
+            "magicMouse.tipTap.left", "magicMouse.tipTap.right",
+            "editor.magicMouse.category.tipTap", "editor.magicMouse.side",
+            "editor.magicMouse.tipTapHint", "editor.magicMouse.clickHint",
+            "editor.magicMouse.conflict.swipe", "editor.magicMouse.conflict.doubleTap",
+            "permissions.failure.multitouchWaiting", "permissions.failure.multitouchPartial",
+            "permissions.failure.magicMouseSender",
+        ] + sharedHints
+
+        for locale in LanguageOverride.explicitCatalogLocales {
+            // Inspect the shipped table directly so a fallback language cannot hide a missing key.
+            let directory = try XCTUnwrap(Bundle.main.url(forResource: locale.rawValue, withExtension: "lproj"))
+            let data = try Data(contentsOf: directory.appendingPathComponent("Localizable.strings"))
+            let strings = try PropertyListDecoder().decode([String: String].self, from: data)
+            L10n.apply(locale)
+            for key in keys {
+                let context = "\(locale.rawValue) \(key)"
+                let value = try XCTUnwrap(strings[key], context)
+                XCTAssertFalse(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, context)
+                XCTAssertNotEqual(value, key, context)
+                XCTAssertEqual(L10n.string(key), value, context)
+                if sharedHints.contains(key) {
+                    XCTAssertTrue(value.contains("Magic Mouse"), context)
+                }
+            }
+        }
+    }
+
     func testAmbiguityResolutionStringsShipInEverySupportedLocale() {
         let keys = [
             "general.ambiguityResolution",
