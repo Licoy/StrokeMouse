@@ -1431,6 +1431,191 @@ final class GestureRuntimeTests: XCTestCase {
         }
     }
 
+    func testDwellSamplingTimerCompletesWithoutARelease() async throws {
+        let draw = try DwellDraw(delay: 150)
+        let executed = expectation(description: "Dwell shortcut ran")
+        draw.platform.onShortcut = { executed.fulfill() }
+        draw.modifier.press(.function, at: draw.origin)
+        draw.pointer.position = CGPoint(x: draw.origin.x, y: 100)
+        await fulfillment(of: [executed], timeout: 2)
+        XCTAssertNil(draw.runtime.state.activeSession)
+        draw.modifier.release(.function, at: draw.pointer.position)
+        await drainMainActor()
+        XCTAssertEqual(draw.platform.shortcutCount, 1)
+    }
+
+    func testDwellRunsOnceWithoutHUDAndReturnsPointerWhileKeyIsHeld() async throws {
+        for shared in [false, true] {
+            let timing: PointerReturnTiming = shared ? .beforeAction : .afterAction
+            let draw = try DwellDraw(shared: shared, timing: timing)
+            let pointer = draw.pointer
+            let origin = draw.origin
+            draw.platform.onShortcut = {
+                XCTAssertEqual(pointer.returns, timing == .beforeAction ? [origin] : [])
+            }
+            draw.modifier.press(.function, at: origin)
+            await drainMainActor()
+            draw.sample(100, at: 0)
+            draw.sample(100, at: 299)
+            XCTAssertTrue(draw.runtime.isDrawing)
+            draw.sample(100, at: 300)
+            XCTAssertNil(draw.runtime.state.activeSession)
+            XCTAssertFalse(draw.runtime.isDrawing)
+            XCTAssertTrue(draw.runtime.currentPath.isEmpty)
+            await drainMainActor()
+            XCTAssertEqual(draw.platform.shortcutProcessIdentifiers, [101])
+            XCTAssertEqual(draw.platform.shortcutDeliveries, [.modifierDwell])
+            XCTAssertEqual(pointer.returns, [origin])
+            XCTAssertFalse(draw.mouse.press(.right, at: origin))
+            draw.sample(40, at: 800)
+            if shared { draw.modifier.cancel(.function) }
+            draw.modifier.release(.function, at: pointer.position)
+            await drainMainActor()
+            XCTAssertEqual(draw.platform.shortcutCount, 1)
+        }
+    }
+
+    func testDwellRequiresMinimumDistanceAndRestartsOnlyOnAcceptedMovement() async throws {
+        let draw = try DwellDraw(delay: 150)
+        draw.modifier.press(.function, at: draw.origin)
+        await drainMainActor()
+        draw.sample(280, at: 0)
+        draw.sample(280, at: 800)
+        XCTAssertFalse(draw.runtime.isDrawing)
+        XCTAssertNil(draw.runtime.state.lastOutcome)
+        draw.sample(260, at: 810)
+        XCTAssertTrue(draw.runtime.isDrawing)
+        draw.sample(100, at: 960)
+        draw.sample(100.5, at: 1109)
+        XCTAssertNil(draw.runtime.state.lastOutcome)
+        draw.sample(100.5, at: 1110)
+        await drainMainActor()
+        XCTAssertEqual(draw.platform.shortcutCount, 1)
+        draw.modifier.release(.function, at: draw.pointer.position)
+    }
+
+    func testDwellFreezesTargetProfileAndDelayAtPress() async throws {
+        let draw = try DwellDraw(delay: 800)
+        draw.modifier.press(.function, at: draw.origin)
+        draw.capturer.processIdentifier = 202
+        draw.settings.revision += 1
+        draw.settings.profiles = []
+        draw.settings.trackpadDrawDwellMs = nil
+        try draw.runtime.apply(draw.settings)
+        await drainMainActor()
+        draw.sample(100, at: 0)
+        draw.sample(100, at: 799)
+        XCTAssertNil(draw.runtime.state.lastOutcome)
+        draw.sample(100, at: 800)
+        await drainMainActor()
+        XCTAssertEqual(draw.platform.shortcutProcessIdentifiers, [101])
+        draw.modifier.release(.function)
+    }
+
+    func testDwellDisabledAndSharedMouseDrawBothWaitForRelease() async throws {
+        for mouse in [false, true] {
+            let draw = try DwellDraw(delay: mouse ? 300 : nil, shared: mouse)
+            if mouse { XCTAssertTrue(draw.mouse.press(.right, at: draw.origin)) }
+            else { draw.modifier.press(.function, at: draw.origin) }
+            await drainMainActor()
+            draw.sample(100, at: 0)
+            draw.sample(100, at: 900)
+            XCTAssertTrue(draw.runtime.isDrawing)
+            XCTAssertNil(draw.runtime.state.lastOutcome)
+            if mouse { draw.mouse.release(.right, at: draw.pointer.position) }
+            else { draw.modifier.release(.function, at: draw.pointer.position) }
+            await drainMainActor()
+            XCTAssertEqual(draw.platform.shortcutDeliveries, [.modifierKeys])
+        }
+    }
+
+    func testDwellDoesNotRetryAMissOnRelease() async throws {
+        let draw = try DwellDraw()
+        draw.modifier.press(.function, at: draw.origin)
+        await drainMainActor()
+        draw.sample(500, at: 0)
+        draw.sample(500, at: 300)
+        XCTAssertEqual(draw.runtime.state.lastOutcome, .noMatch)
+        XCTAssertNil(draw.runtime.state.activeSession)
+        draw.sample(100, at: 310)
+        draw.modifier.release(.function, at: draw.pointer.position)
+        await drainMainActor()
+        XCTAssertEqual(draw.runtime.state.lastOutcome, .noMatch)
+        XCTAssertEqual(draw.platform.shortcutCount, 0)
+    }
+
+    func testDwellCannotTakeAQueuedReleaseOrTheNextHold() async throws {
+        let draw = try DwellDraw()
+        draw.modifier.press(.function, at: draw.origin)
+        await drainMainActor()
+        draw.sample(100, at: 0)
+        draw.modifier.release(.function, at: draw.pointer.position)
+        draw.modifier.press(.function, at: draw.origin)
+        draw.sample(450, at: 300)
+        XCTAssertNil(draw.runtime.state.lastOutcome)
+        draw.pointer.position = draw.origin
+        await drainMainActor()
+        XCTAssertEqual(draw.platform.shortcutDeliveries, [.modifierKeys])
+        XCTAssertEqual(draw.runtime.state.activeSession?.source, .modifier(.function))
+        draw.sample(100, at: 400)
+        draw.sample(100, at: 700)
+        draw.modifier.release(.function, at: draw.pointer.position)
+        await drainMainActor()
+        XCTAssertEqual(draw.platform.shortcutDeliveries, [.modifierKeys, .modifierDwell])
+    }
+
+    func testDwellCancelledBeforeMainQueueDeliveryDoesNotExecute() async throws {
+        enum Change: CaseIterable { case extraKey, interrupt, pause, diagnostics, suppression, trust, sleep }
+        for change in Change.allCases {
+            let draw = try DwellDraw()
+            draw.modifier.press(.function, at: draw.origin)
+            await drainMainActor()
+            draw.sample(100, at: 0)
+            XCTAssertTrue(draw.runtime.isDrawing)
+            switch change {
+            case .extraKey: draw.modifier.cancel(.function)
+            case .interrupt: draw.modifier.interrupt(.function)
+            case .pause:
+                draw.settings.isEnabled = false
+                try draw.runtime.apply(draw.settings)
+                draw.settings.isEnabled = true
+                try draw.runtime.apply(draw.settings)
+            case .diagnostics: draw.runtime.beginDiagnostics().end()
+            case .suppression: draw.runtime.suppress(reason: .settings).release()
+            case .trust: draw.runtime.accessibilityTrustDidChange(false)
+            case .sleep: draw.runtime.handleSleep()
+            }
+            draw.sample(100, at: 300)
+            draw.modifier.release(.function, at: draw.pointer.position)
+            await drainMainActor()
+            XCTAssertNil(draw.runtime.state.activeSession, "\(change)")
+            XCTAssertEqual(draw.platform.shortcutCount, 0, "\(change)")
+        }
+    }
+
+    func testDwellQueuedBeginCannotResumeAfterSuppression() async throws {
+        let draw = try DwellDraw()
+        draw.modifier.press(.function, at: draw.origin)
+        draw.runtime.suppress(reason: .gestureEditor).release()
+        await drainMainActor()
+        XCTAssertNil(draw.runtime.state.activeSession)
+        draw.sample(100, at: 0)
+        draw.sample(100, at: 300)
+        draw.modifier.release(.function, at: draw.pointer.position)
+        await drainMainActor()
+        XCTAssertEqual(draw.platform.shortcutCount, 0)
+    }
+
+    func testDwellRejectsInvalidDelayAndKeepsLastRevision() throws {
+        let draw = try DwellDraw()
+        draw.settings.revision = 2
+        for delay in [149.0, 801, .nan, .infinity] {
+            draw.settings.trackpadDrawDwellMs = delay
+            XCTAssertThrowsError(try draw.runtime.apply(draw.settings))
+            XCTAssertEqual(draw.runtime.state.configurationRevision, 1)
+        }
+    }
+
     func testAmbiguityPolicyAndTargetFreezeForMouseAndModifierEvents()
         async throws
     {
@@ -5050,6 +5235,11 @@ private final class RuntimeModifierEventSource: ModifierGestureEventSource {
         onEvent?(.ended(key), location, eventGeneration)
     }
 
+    func cancel(_ key: GestureModifierKey) {
+        interruptedKey = key
+        onEvent?(.cancelled(key), .zero, eventGeneration)
+    }
+
     func interrupt(_ key: GestureModifierKey) {
         guard isActive else { return }
         interruptedKey = key
@@ -5268,6 +5458,49 @@ private final class BlockingIdentifyingRuntimeTargetCapturer: GestureTargetIdent
             )
         )
         return GestureTargetSnapshot(frontmostWindow: target, windowUnderPointer: target)
+    }
+}
+
+@MainActor
+private final class DwellDraw {
+    let origin = CGPoint(x: 20, y: 300)
+    let mouse = RuntimeMouseEventSource()
+    let modifier = RuntimeModifierEventSource()
+    let pointer = RuntimePointer()
+    let platform = RuntimeActionPlatform()
+    let capturer = MutableRuntimeTargetCapturer(processIdentifier: 101)
+    let runtime: GestureRuntime
+    var settings: GestureRuntimeConfiguration
+    private let start = ContinuousClock.now
+
+    init(delay: Double? = 300, shared: Bool = false, timing: PointerReturnTiming? = nil) throws {
+        let maxY = try XCTUnwrap(NSScreen.screens.first).frame.maxY
+        pointer.position = origin
+        runtime = GestureRuntime(
+            permissionManager: RuntimePermissionProvider(trusted: true),
+            actionExecutor: ActionExecutor(targetPlatform: platform), targetCapturer: capturer,
+            mouseEventTap: mouse, modifierEventTap: modifier, trackpadClickEventTap: RuntimeTrackpadClickSource(),
+            pointerLocation: { [pointer] in
+                GestureRuntime.appKitLocation(fromQuartz: pointer.position, zeroScreenMaxY: maxY)
+            },
+            pointer: pointer.client, multitouchSourceFactory: { RuntimeMultitouchSource() }
+        )
+        let input = DrawnGesture(activation: shared ? .mouse(.default) : .modifier(.function),
+                                 points: PathTemplates.up, trackpadModifierKey: shared ? .function : nil)
+        let profile = GestureProfile(name: "Up", input: .drawn(input),
+                                     action: .shortcut(keyCode: 0, modifiers: 0, display: "A"))
+        settings = GestureRuntimeConfiguration(
+            revision: 1, isEnabled: true, profiles: [profile],
+            minimumStrokeDistance: 40, pathMatchThreshold: 0.7, showsHUD: false,
+            hudColorMode: .fixed, directTrackpadEnabled: false,
+            pointerReturnTiming: timing, trackpadDrawDwellMs: delay
+        )
+        try runtime.apply(settings)
+    }
+
+    func sample(_ y: CGFloat, at milliseconds: Int) {
+        pointer.position = CGPoint(x: origin.x, y: y)
+        runtime.samplePointer(at: start.advanced(by: .milliseconds(milliseconds)))
     }
 }
 

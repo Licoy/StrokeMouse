@@ -88,11 +88,13 @@ enum ShortcutActionError: LocalizedError {
 enum ShortcutAction {
     static let injectedEventMarker: Int64 = 0x5354_4D53_484F_5254
 
-    /// Both deliveries post at the HID tap, so global and system hotkeys still
+    /// All deliveries post at the HID tap, so global and system hotkeys still
     /// see the shortcut; they differ only in how modifiers are expressed.
     enum Delivery: Equatable, Sendable {
         case modifierKeys
         case flagsOnly
+        /// Trackpad Draw finished while its physical modifier was still down.
+        case modifierDwell
     }
 
     // Task-local, rather than global mutable state: overlapping gesture actions
@@ -117,10 +119,10 @@ enum ShortcutAction {
     }
 
     static func makeSource(delivery: Delivery) -> CGEventSource? {
-        guard let source = CGEventSource(stateID: delivery == .flagsOnly ? .privateState : .hidSystemState) else {
+        guard let source = CGEventSource(stateID: delivery == .modifierKeys ? .hidSystemState : .privateState) else {
             return nil
         }
-        if delivery == .flagsOnly {
+        if delivery != .modifierKeys {
             source.localEventsSuppressionInterval = 0
             let allowed: CGEventFilterMask = [.permitLocalMouseEvents, .permitLocalKeyboardEvents, .permitSystemDefinedEvents]
             source.setLocalEventsFilterDuringSuppressionState(allowed, state: .eventSuppressionStateSuppressionInterval)
@@ -133,11 +135,14 @@ enum ShortcutAction {
         keyCode: UInt16, modifiers: UInt, orderedChord: ShortcutChord? = nil, delivery: Delivery
     ) -> [ShortcutEventDescriptor] {
         let plan = makeEventPlan(keyCode: keyCode, modifiers: modifiers, orderedChord: orderedChord)
-        guard delivery == .flagsOnly else { return plan }
+        guard delivery != .modifierKeys else { return plan }
+        let modifiers = Set(modifierKeys.map(\.keyCode))
+        // A modifier-only chord needs its own key edges, still on the private
+        // source. Decide per chord, including sequences and system shortcuts.
+        if delivery == .modifierDwell, modifiers.contains(keyCode) { return plan }
         // Carry Cmd/Shift/etc on the primary key's flags, without manufacturing
         // physical modifier presses. Logitech otherwise turns the next vertical
         // wheel frames into horizontal frames while the synthetic Shift is down.
-        let modifiers = Set(modifierKeys.map(\.keyCode))
         return plan.filter { !modifiers.contains($0.keyCode) }
     }
 

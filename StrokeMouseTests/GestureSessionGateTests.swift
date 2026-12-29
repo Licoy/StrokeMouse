@@ -38,6 +38,28 @@ final class GestureSessionGateTests: XCTestCase {
         XCTAssertEqual(gate.activeSource, .mouse(.right))
     }
 
+    func testDwellHoldsGateUntilKeyUpAndCannotConsumeAnotherPress() {
+        let gate = makeGate()
+        let first = tryUnwrap(gate.claim(.modifier(.function)))
+        XCTAssertFalse(gate.canReturnPointer(for: first.id))
+        XCTAssertTrue(gate.drainModifier(.function, dwellAdmissionID: first.id))
+        XCTAssertTrue(gate.canReturnPointer(for: first.id))
+        XCTAssertNil(gate.claim(.mouse(.right)))
+        XCTAssertNil(gate.claim(.modifier(.function)))
+        XCTAssertNil(gate.claim(.multitouch))
+        XCTAssertFalse(gate.drainModifier(.function, dwellAdmissionID: first.id))
+        gate.releaseModifier(.function)
+        let second = tryUnwrap(gate.claim(.modifier(.function)))
+        XCTAssertFalse(gate.canReturnPointer(for: first.id))
+        XCTAssertFalse(gate.drainModifier(.function, dwellAdmissionID: first.id))
+        XCTAssertEqual(gate.admission(for: .modifier(.function))?.id, second.id)
+        gate.drainModifier(.function)
+        XCTAssertFalse(gate.drainModifier(.function, dwellAdmissionID: second.id))
+        XCTAssertFalse(gate.canReturnPointer(for: second.id))
+        gate.releaseModifier(.function)
+        XCTAssertNotNil(gate.claim(.mouse(.right)))
+    }
+
     func testWrongSourceCannotReleaseOwner() {
         let gate = makeGate()
         XCTAssertNotNil(gate.claim(.multitouch))

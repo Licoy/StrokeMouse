@@ -28,6 +28,12 @@ extension PortableSettingsV1 {
         if let returnPointer {
             values["returnPointer"] = .bool(returnPointer)
         }
+        if let trackpadDrawDwellEnabled {
+            values["trackpadDrawDwellEnabled"] = .bool(trackpadDrawDwellEnabled)
+        }
+        if let trackpadDrawDwellMs {
+            values["trackpadDrawDwellMs"] = .number(trackpadDrawDwellMs)
+        }
         if let pointerReturnTiming {
             values["pointerReturnTiming"] = .string(pointerReturnTiming.rawValue)
         }
@@ -51,6 +57,12 @@ extension PortableSettingsV1 {
         }
         if values["returnPointer"] != nil {
             result.returnPointer = try values.bool("returnPointer")
+        }
+        if values["trackpadDrawDwellEnabled"] != nil {
+            result.trackpadDrawDwellEnabled = try values.bool("trackpadDrawDwellEnabled")
+        }
+        if values["trackpadDrawDwellMs"] != nil {
+            result.trackpadDrawDwellMs = try values.number("trackpadDrawDwellMs")
         }
         if values["pointerReturnTiming"] != nil {
             guard let timing = PointerReturnTiming(rawValue: try values.string("pointerReturnTiming")) else {

@@ -100,11 +100,14 @@ struct GestureRuntimeConfiguration: Equatable, Sendable {
     var ambiguityResolution: GestureAmbiguityResolution = .reject
     /// Nil keeps pointer return disabled.
     var pointerReturnTiming: PointerReturnTiming? = nil
+    /// Nil keeps Trackpad Draw release-only.
+    var trackpadDrawDwellMs: Double? = nil
 }
 
 enum GestureRuntimeConfigurationError: Error, Equatable, Sendable {
     case duplicateProfileID(UUID)
     case invalidDrawnPath(UUID)
+    case invalidTrackpadDrawDwellMs(Double)
 }
 
 enum GestureRuntimeLifecycle: Equatable, Sendable {

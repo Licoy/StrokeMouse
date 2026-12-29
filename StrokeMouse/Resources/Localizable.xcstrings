@@ -6133,6 +6133,42 @@
         "uk": {"stringUnit": {"state": "translated", "value": "Навіть найкращий результат має досягти порога збігу. Якщо вибирати найкращий збіг, може виконатися інша дія зі схожою лінією."}}
       }
     },
+    "general.trackpadDrawDwell": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Run Trackpad Draw on pointer pause"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "触控板绘制停顿后自动执行"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "觸控式軌跡板繪製停頓後自動執行"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "포인터가 멈추면 트랙패드 그리기 실행"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "ポインタが止まったらトラックパッド描画を実行"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Выполнять жест на трекпаде при остановке указателя"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Exécuter le dessin trackpad à l’arrêt du pointeur"}},
+        "uk": {"stringUnit": {"state": "translated", "value": "Виконувати жест на трекпеді після зупинки вказівника"}}
+      }
+    },
+    "general.trackpadDrawDwellDuration": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Pause duration"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "停顿时长"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "停頓時間"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "멈춤 시간"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "停止時間"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Длительность паузы"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Durée de la pause"}},
+        "uk": {"stringUnit": {"state": "translated", "value": "Тривалість паузи"}}
+      }
+    },
+    "general.trackpadDrawDwellHint": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Once the minimum stroke distance is reached, pausing the pointer or releasing the modifier finishes the drawing. Each hold runs at most one action."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "达到最小滑动距离后，指针停顿或松开修饰键即可完成绘制，每次按住最多执行一次。"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "達到最小滑動距離後，指標停頓或放開修飾鍵即可完成繪製，每次按住最多執行一次。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "최소 스트로크 거리에 도달한 후 포인터를 멈추거나 보조 키를 놓으면 그리기가 끝납니다. 키를 한 번 누르고 있는 동안 동작은 최대 한 번 실행됩니다."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "最小ストローク距離に達した後、ポインタを止めるか修飾キーを放すと描画が完了します。キーを押している間、アクションは最大 1 回実行されます。"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "После достижения минимальной длины траектории остановите указатель или отпустите клавишу-модификатор, чтобы завершить рисунок. За одно удержание выполняется не более одного действия."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Une fois la distance minimale de tracé atteinte, immobilisez le pointeur ou relâchez la touche de modification pour terminer le tracé. Une seule action peut être exécutée par pression."}},
+        "uk": {"stringUnit": {"state": "translated", "value": "Коли лінія досягне мінімальної довжини, зупиніть вказівник або відпустіть клавішу-модифікатор, щоб завершити малювання. За одне утримання виконується не більше однієї дії."}}
+      }
+    },
     "general.returnPointer": {
       "localizations": {
         "en": {"stringUnit": {"state": "translated", "value": "Return pointer to start position after gesture"}},

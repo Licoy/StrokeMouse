@@ -17,6 +17,8 @@ final class PortableSettingsTests: XCTestCase {
         ).keys
 
         XCTAssertEqual(settings.minStrokeDistance, 75)
+        XCTAssertEqual(settings.trackpadDrawDwellEnabled, true)
+        XCTAssertEqual(settings.trackpadDrawDwellMs, 450)
         XCTAssertEqual(settings.matchThreshold, 0.77)
         XCTAssertEqual(
             settings.ambiguityResolution,
@@ -28,6 +30,7 @@ final class PortableSettingsTests: XCTestCase {
             Set(keys),
             Set([
                 "minStrokeDistance", "matchThreshold", "ambiguityResolution",
+                "trackpadDrawDwellEnabled", "trackpadDrawDwellMs",
                 "returnPointer", "pointerReturnTiming", "appearance",
                 "menuBarIconStyle", "language", "pinnedGestureAppBundleIds",
                 "showGestureHUD", "includeGestureHUDInCaptures",
@@ -217,6 +220,53 @@ final class PortableSettingsTests: XCTestCase {
         )
     }
 
+    func testTrackpadDrawDwellLegacyMergeKeepsLocalAndRestoreUsesDefaults() throws {
+        let defaults = makeDefaults()
+        defer { clear(defaults) }
+        var legacy = PortableSettingsV1.capture(from: defaults)
+        XCTAssertEqual(legacy.trackpadDrawDwellEnabled, false)
+        XCTAssertEqual(legacy.trackpadDrawDwellMs, 300)
+        legacy.trackpadDrawDwellEnabled = nil
+        legacy.trackpadDrawDwellMs = nil
+        let decoded = try JSONDecoder().decode(PortableSettingsV1.self, from: JSONEncoder().encode(legacy))
+        XCTAssertNil(decoded.mergeValues["trackpadDrawDwellEnabled"])
+        XCTAssertNil(decoded.mergeValues["trackpadDrawDwellMs"])
+
+        seedPortableValues(in: defaults)
+        let local = PortableSettingsV1.capture(from: defaults)
+        let merged = try local.replacingMergeValues(decoded.mergeValues)
+        XCTAssertEqual(merged.trackpadDrawDwellEnabled, true)
+        XCTAssertEqual(merged.trackpadDrawDwellMs, 450)
+        try decoded.apply(to: defaults)
+        XCTAssertFalse(defaults.bool(forKey: PreferenceKey.trackpadDrawDwellEnabled))
+        XCTAssertEqual(defaults.double(forKey: PreferenceKey.trackpadDrawDwellMs), 300)
+    }
+
+    func testTrackpadDrawDwellMergeValidatesBeforeApplying() throws {
+        let defaults = makeDefaults()
+        defer { clear(defaults) }
+        let original = PortableSettingsV1.capture(from: defaults)
+        var values = original.mergeValues
+        values["trackpadDrawDwellEnabled"] = .bool(true)
+        for delay in [150.0, 800] {
+            values["trackpadDrawDwellMs"] = .number(delay)
+            let merged = try original.replacingMergeValues(values)
+            XCTAssertEqual(merged.trackpadDrawDwellEnabled, true)
+            XCTAssertEqual(merged.trackpadDrawDwellMs, delay)
+            try merged.apply(to: defaults)
+            XCTAssertEqual(PortableSettingsV1.capture(from: defaults), merged)
+        }
+        for delay in [149.0, 801, .infinity, .nan] {
+            values["trackpadDrawDwellMs"] = .number(delay)
+            XCTAssertThrowsError(try original.replacingMergeValues(values))
+            var invalid = original
+            invalid.trackpadDrawDwellMs = delay
+            XCTAssertThrowsError(try invalid.apply(to: defaults))
+            XCTAssertTrue(defaults.bool(forKey: PreferenceKey.trackpadDrawDwellEnabled))
+            XCTAssertEqual(defaults.double(forKey: PreferenceKey.trackpadDrawDwellMs), 800)
+        }
+    }
+
     func testPointerReturnDefaultsAndLegacyRestore() throws {
         let defaults = makeDefaults()
         defer { clear(defaults) }
@@ -369,6 +419,8 @@ final class PortableSettingsTests: XCTestCase {
 
     private func seedPortableValues(in defaults: UserDefaults) {
         defaults.set(75.0, forKey: PreferenceKey.minStrokeDistance)
+        defaults.set(true, forKey: PreferenceKey.trackpadDrawDwellEnabled)
+        defaults.set(450.0, forKey: PreferenceKey.trackpadDrawDwellMs)
         defaults.set(0.77, forKey: PreferenceKey.matchThreshold)
         defaults.set(
             GestureAmbiguityResolution.chooseBest.rawValue,

@@ -121,6 +121,7 @@ final class GestureRuntime {
     }
 
     private struct DrawSession {
+        let admissionID: UInt64
         let source: GestureInputSource
         let revision: UInt64
         let targeted: [TargetedGesture]
@@ -138,7 +139,8 @@ final class GestureRuntime {
         var mode: SessionMode
         var path: [CGPoint]
         var isDrawing: Bool
-        let liveMatchID: UInt64
+        let dwellDelay: Duration?
+        var dwellDeadline: ContinuousClock.Instant?
         /// One live match runs at a time; a tick during it re-runs on the
         /// latest path once it lands.
         var liveMatchInFlight = false
@@ -252,7 +254,6 @@ final class GestureRuntime {
         label: "com.strokemouse.app.gesture-runtime.live-match",
         qos: .userInteractive
     )
-    private var nextLiveMatchID: UInt64 = 0
     private let sessionGate = GestureSessionGate()
     private let combinationEnvironment = MouseCombinationEnvironment()
     private let drawCallbackGeneration = DrawCallbackGeneration()
@@ -611,25 +612,12 @@ final class GestureRuntime {
                             )
                         }
                     }
-                case .ended(let key):
-                    if let completed = sessionGate?.admission(
-                        for: .modifier(key)
-                    ) {
-                        sessionGate?.release(completed)
-                    }
+                case .ended(let key), .drained(let key):
+                    sessionGate?.releaseModifier(key)
                     admission = nil
                     snapshot = nil
-                case .drained(let key):
-                    if let completed = sessionGate?.admission(
-                        for: .modifier(key)
-                    ) {
-                        sessionGate?.release(completed)
-                    } else {
-                        _ = sessionGate?.completeDrain(.modifier(key))
-                    }
-                    admission = nil
-                    snapshot = nil
-                case .cancelled:
+                case .cancelled(let key):
+                    sessionGate?.drainModifier(key)
                     admission = nil
                     snapshot = nil
                 case .interrupted(let key):
@@ -740,6 +728,11 @@ final class GestureRuntime {
         sessionGate.updateContext(admissionContext(for: candidate))
         configuration = candidate
         state.configurationRevision = configuration.revision
+        if !candidate.isEnabled, let session = drawSession,
+           case .modifier = session.source, session.mode == .normal {
+            finishDraw(source: session.source, quartzLocation: .zero, completion: .cancelled)
+            return state
+        }
         // Do not write DrawingStyle.showHUD from configuration: apply() is also
         // used by tests / temporary runtime configs with showsHUD: false, and
         // the setter persists to UserDefaults — that would silently turn off the
@@ -896,6 +889,9 @@ final class GestureRuntime {
     private static func validate(
         _ configuration: GestureRuntimeConfiguration
     ) throws {
+        if let delay = configuration.trackpadDrawDwellMs, !Constants.trackpadDrawDwellRange.contains(delay) {
+            throw GestureRuntimeConfigurationError.invalidTrackpadDrawDwellMs(delay)
+        }
         var ids = Set<UUID>()
         for profile in configuration.profiles {
             guard ids.insert(profile.id).inserted else {
@@ -1516,7 +1512,7 @@ final class GestureRuntime {
             finishDraw(
                 source: .mouse(button),
                 quartzLocation: quartzLocation,
-                wasCancelled: false
+                completion: .released
             )
         case .chordClick(let button):
             if button == .right, triggerHeldCombination(action: .leftClick) { return }
@@ -1534,7 +1530,7 @@ final class GestureRuntime {
             finishDraw(
                 source: .mouse(button),
                 quartzLocation: quartzLocation,
-                wasCancelled: true
+                completion: .cancelled
             )
         case .drained:
             reconcileChannels()
@@ -1564,13 +1560,13 @@ final class GestureRuntime {
             finishDraw(
                 source: .modifier(key),
                 quartzLocation: quartzLocation,
-                wasCancelled: false
+                completion: .released
             )
         case .cancelled(let key):
             finishDraw(
                 source: .modifier(key),
                 quartzLocation: quartzLocation,
-                wasCancelled: true
+                completion: .cancelled
             )
         case .drained(let key):
             _ = key
@@ -1579,7 +1575,7 @@ final class GestureRuntime {
             finishDraw(
                 source: .modifier(key),
                 quartzLocation: quartzLocation,
-                wasCancelled: true
+                completion: .cancelled
             )
         }
     }
@@ -1653,8 +1649,8 @@ final class GestureRuntime {
             showsHint: frozenConfiguration.showsLiveMatchHint
         )
         let needsTemplates = frozenConfiguration.showsHUD && mode == .normal && feedback.needsViability
-        nextLiveMatchID &+= 1
         drawSession = DrawSession(
+            admissionID: admission.id,
             source: source,
             revision: frozenConfiguration.revision,
             targeted: targeted,
@@ -1672,7 +1668,7 @@ final class GestureRuntime {
             mode: mode,
             path: [point],
             isDrawing: false,
-            liveMatchID: nextLiveMatchID,
+            dwellDelay: frozenConfiguration.trackpadDrawDwellMs.map { .milliseconds($0) },
             samplesSinceLiveEval: 0
         )
         if source == .mouse(.right) {
@@ -1808,7 +1804,7 @@ final class GestureRuntime {
     private func startLiveMatch(_ session: inout DrawSession) {
         session.liveMatchInFlight = true
         session.liveMatchStale = false
-        let id = session.liveMatchID
+        let id = session.admissionID
         let path = session.path
         let profiles = session.targeted.map(\.profile)
         let policy = session.recognitionPolicy
@@ -1830,7 +1826,7 @@ final class GestureRuntime {
         // Results for an ended session, or one whose movement now belongs to
         // a combination, must not bring the HUD back.
         guard var session = drawSession,
-              session.liveMatchID == id,
+              session.admissionID == id,
               session.canShowHUD
         else {
             return
@@ -1873,21 +1869,23 @@ final class GestureRuntime {
         showDrawHUD(session)
     }
 
+    private enum DrawCompletion { case released, cancelled, dwell }
+
     private func finishDraw(
         source: GestureInputSource,
         quartzLocation: CGPoint,
-        wasCancelled: Bool
+        completion: DrawCompletion
     ) {
         guard let session = drawSession, session.source == source else {
             reconcileChannels()
             return
         }
-        if !wasCancelled,
+        if completion == .released,
            (session.tracksPath || session.dragScroll != nil || session.pendingMovementConflict != nil),
            !session.combinationTriggered || session.dragScroll?.isActive == true {
             appendDrawSample(Self.appKitLocation(fromQuartz: quartzLocation))
         }
-        finishDragScroll(cancelled: wasCancelled)
+        finishDragScroll(cancelled: completion == .cancelled)
         let finished = drawSession ?? session
         combinationEnvironment.dragOwnsMovement = false
         stopSampling()
@@ -1898,7 +1896,7 @@ final class GestureRuntime {
         GestureHUDController.shared.hide()
 
         defer { reconcileChannels() }
-        guard !wasCancelled else {
+        guard completion != .cancelled else {
             let outcome: GestureRuntimeOutcome = .cancelled
             state.lastOutcome = outcome
             publishDrawDiagnostic(
@@ -1924,7 +1922,7 @@ final class GestureRuntime {
             let pointerReturn = finished.pointerReturnStart.map {
                 PointerReturn(start: $0, end: quartzLocation, activityCount: pointer.activityCount())
             }
-            recognizeDrawn(finished, pointerReturn: pointerReturn)
+            recognizeDrawn(finished, pointerReturn: pointerReturn, duringHold: completion == .dwell)
         } else if finished.chordClicked {
             // A chord is deliberate gesture input: replaying the trigger
             // click would open a context menu the user never asked for.
@@ -2106,7 +2104,7 @@ final class GestureRuntime {
         }
     }
 
-    private func recognizeDrawn(_ session: DrawSession, pointerReturn: PointerReturn?) {
+    private func recognizeDrawn(_ session: DrawSession, pointerReturn: PointerReturn?, duringHold: Bool) {
         let evaluation = GestureRecognitionEvaluator.evaluateDrawn(
             path: session.path,
             profiles: session.targeted.map(\.profile),
@@ -2164,7 +2162,8 @@ final class GestureRuntime {
             score: accepted.score,
             mode: session.mode,
             source: session.source,
-            pointerReturn: pointerReturn
+            pointerReturn: pointerReturn,
+            duringModifierHold: duringHold
         )
         publishDrawDiagnostic(
             session: session,
@@ -2370,6 +2369,29 @@ final class GestureRuntime {
         return capturer.capture(policies: policies, at: quartzLocation)
     }
 
+    /// Count only movement accepted by appendDrawSample (1.5 pt). The
+    /// release edge adds its own final point without ever testing a deadline.
+    func samplePointer(at now: ContinuousClock.Instant) {
+        let point = pointerLocation()
+        // If an edge is already queued, its location belongs to this path;
+        // the live pointer may have moved on to a new hold.
+        if let session = drawSession, case .modifier = session.source, session.dwellDelay != nil,
+           sessionGate.admission(for: session.source)?.id != session.admissionID { return }
+        let count = drawSession?.path.count
+        appendDrawSample(point)
+        guard let session = drawSession, case .modifier(let key) = session.source,
+              session.mode == .normal, session.isDrawing, let delay = session.dwellDelay else { return }
+        if session.path.count != count {
+            drawSession?.dwellDeadline = now.advanced(by: delay)
+            return
+        }
+        guard let deadline = session.dwellDeadline, now >= deadline,
+              let screen = NSScreen.screens.first,
+              sessionGate.drainModifier(key, dwellAdmissionID: session.admissionID) else { return }
+        let end = CGPoint(x: point.x, y: screen.frame.maxY - point.y)
+        finishDraw(source: session.source, quartzLocation: end, completion: .dwell)
+    }
+
     private func startSampling() {
         stopSampling()
         // The timer fires on the main run loop; sampling inline avoids
@@ -2377,8 +2399,7 @@ final class GestureRuntime {
         let timer = Timer(timeInterval: 1 / 120, repeats: true) {
             [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
-                self.appendDrawSample(self.pointerLocation())
+                self?.samplePointer(at: .now)
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -3124,7 +3145,8 @@ final class GestureRuntime {
         score: Double?,
         mode: SessionMode,
         source: GestureInputSource,
-        pointerReturn: PointerReturn? = nil
+        pointerReturn: PointerReturn? = nil,
+        duringModifierHold: Bool = false
     ) {
         let result = GestureMatchResult(
             profile: targeted.profile,
@@ -3158,7 +3180,7 @@ final class GestureRuntime {
                     self.pointer.restore(request, gate: self.sessionGate)
                 }
                 try await ShortcutAction.$postingDelivery.withValue(
-                    ShortcutAction.delivery(for: targeted.profile.input, action: action)
+                    duringModifierHold ? .modifierDwell : ShortcutAction.delivery(for: targeted.profile.input, action: action)
                 ) {
                     try await self?.actionExecutor.execute(action, target: target)
                 }

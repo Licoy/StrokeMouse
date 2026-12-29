@@ -105,9 +105,10 @@ final class L10nTests: XCTestCase {
         XCTAssertEqual(zip(english, chinese).filter { $0 == $1 }.count, 0)
     }
 
-    func testPointerReturnStringsShipInEverySupportedLocale() {
+    func testDrawingControlsShipInEverySupportedLocale() {
         let keys = [
             "general.returnPointer", "general.returnPointerHint", "general.pointerReturnTiming",
+            "general.trackpadDrawDwell", "general.trackpadDrawDwellDuration", "general.trackpadDrawDwellHint",
         ] + PointerReturnTiming.allCases.map { "general.pointerReturnTiming.\($0.rawValue)" }
         for locale in LanguageOverride.explicitCatalogLocales {
             L10n.apply(locale)

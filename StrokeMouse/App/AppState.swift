@@ -490,7 +490,11 @@ final class AppState {
             ),
             ambiguityResolution: Self.ambiguityResolution(from: defaults),
             pointerReturnTiming: defaults.bool(forKey: PreferenceKey.returnPointer)
-                ? PointerReturnTiming.load(from: defaults) : nil
+                ? PointerReturnTiming.load(from: defaults) : nil,
+            trackpadDrawDwellMs: defaults.bool(forKey: PreferenceKey.trackpadDrawDwellEnabled)
+                ? defaults.object(forKey: PreferenceKey.trackpadDrawDwellMs) as? Double
+                    ?? Constants.defaultTrackpadDrawDwellMs
+                : nil
         )
     }
 

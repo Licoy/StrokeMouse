@@ -34,6 +34,8 @@ enum Constants {
 
     /// Minimum path length (points) before a gesture is considered intentional.
     static let defaultMinStrokeDistance: CGFloat = 40
+    static let defaultTrackpadDrawDwellMs = 300.0
+    static let trackpadDrawDwellRange: ClosedRange<Double> = 150...800
     /// Douglas–Peucker simplification epsilon in normalized space.
     static let pathSimplifyEpsilon: CGFloat = 0.02
     /// Free-path template match acceptance threshold (0...1, higher is better).
@@ -101,6 +103,8 @@ enum PreferenceKey {
     static let gesturesEnabled = "gesturesEnabled"
     static let triggerButton = "triggerButton"
     static let minStrokeDistance = "minStrokeDistance"
+    static let trackpadDrawDwellEnabled = "trackpadDrawDwellEnabled"
+    static let trackpadDrawDwellMs = "trackpadDrawDwellMs"
     static let matchThreshold = "matchThreshold"
     static let ambiguityResolution = "ambiguityResolution"
     static let returnPointer = "returnPointer"

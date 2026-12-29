@@ -11,6 +11,8 @@ struct GeneralSettingsView: View {
     @AppStorage(PreferenceKey.ambiguityResolution)
     private var ambiguityResolution = GestureAmbiguityResolution.reject
     @AppStorage(PreferenceKey.returnPointer) private var returnPointer = false
+    @AppStorage(PreferenceKey.trackpadDrawDwellEnabled) private var trackpadDrawDwellEnabled = false
+    @AppStorage(PreferenceKey.trackpadDrawDwellMs) private var trackpadDrawDwellMs = Constants.defaultTrackpadDrawDwellMs
     @AppStorage(PreferenceKey.pointerReturnTiming) private var pointerReturnTiming = PointerReturnTiming.beforeAction
     @AppStorage(PreferenceKey.appearance) private var appearanceRaw = AppearanceMode.system.rawValue
     @AppStorage(PreferenceKey.menuBarIconStyle) private var menuBarIconStyle = MenuBarIconStyle.default
@@ -123,6 +125,7 @@ struct GeneralSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
+                trackpadDrawDwellControls
                 pointerReturnControls
             } header: {
                 Text(L10n.string("general.engine"))
@@ -410,6 +413,25 @@ struct GeneralSettingsView: View {
             }
         } message: {
             Text(L10n.string("general.doubleHideMessage"))
+        }
+    }
+
+    @ViewBuilder
+    private var trackpadDrawDwellControls: some View {
+        Toggle(L10n.string("general.trackpadDrawDwell"), isOn: $trackpadDrawDwellEnabled)
+            .onChange(of: trackpadDrawDwellEnabled) { appState.applyCurrentGestureConfiguration() }
+        if trackpadDrawDwellEnabled {
+            sliderRow(
+                title: L10n.string("general.trackpadDrawDwellDuration"),
+                valueText: "\(trackpadDrawDwellMs.formatted()) \(L10n.string("scroll.unit.ms"))",
+                value: $trackpadDrawDwellMs,
+                range: Constants.trackpadDrawDwellRange,
+                step: 50
+            )
+            .onChange(of: trackpadDrawDwellMs) { appState.applyCurrentGestureConfiguration() }
+            Text(L10n.string("general.trackpadDrawDwellHint"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

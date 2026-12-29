@@ -362,6 +362,30 @@ final class ShortcutActionTests: XCTestCase {
         }
     }
 
+    func testTrackpadDwellIsolatesModifiersAndKeepsModifierOnlyChords() throws {
+        let source = try XCTUnwrap(ShortcutAction.makeSource(delivery: .modifierDwell))
+        XCTAssertNotEqual(source.sourceStateID, .hidSystemState)
+        XCTAssertEqual(source.localEventsSuppressionInterval, 0)
+        let chord = ShortcutChord(modifiers: [.command], keyCode: UInt16(kVK_ANSI_C))
+        let plan = ShortcutAction.makePostingPlan(keyCode: chord.legacyKeyCode,
+            modifiers: chord.legacyModifiers, orderedChord: chord, delivery: .modifierDwell)
+        XCTAssertEqual(plan, [
+            event(kVK_ANSI_C, isKeyDown: true, flags: .maskCommand),
+            event(kVK_ANSI_C, isKeyDown: false, flags: .maskCommand),
+        ])
+        for descriptor in plan {
+            let event = try ShortcutAction.makeEvent(descriptor, source: source)
+            XCTAssertEqual(event.flags, .maskCommand)
+            XCTAssertEqual(event.getIntegerValueField(.eventSourceUserData), ShortcutAction.injectedEventMarker)
+        }
+
+        let modifiers = ShortcutChord(modifiers: [.function, .option], keyCode: nil)
+        XCTAssertEqual(ShortcutAction.makePostingPlan(keyCode: modifiers.legacyKeyCode,
+            modifiers: modifiers.legacyModifiers, orderedChord: modifiers, delivery: .modifierDwell),
+            ShortcutAction.makeEventPlan(keyCode: modifiers.legacyKeyCode,
+                modifiers: modifiers.legacyModifiers, orderedChord: modifiers))
+    }
+
     func testFlagsOnlyDeliveryIsLimitedToWheelShortcutsWithoutFunction() {
         let wheel = GestureInput.mouseCombination(MouseCombinationGesture(action: .wheelUp))
         let shortcut = GestureAction.shortcut(chord: ShortcutChord(modifiers: [.command, .shift], keyCode: 33))

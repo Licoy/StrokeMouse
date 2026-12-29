@@ -99,6 +99,7 @@ final class GestureSessionGate: @unchecked Sendable {
     private var activeAdmission: GestureInputAdmission?
     private var drainingSource: GestureInputSource?
     private var nextAdmissionID: UInt64 = 0
+    private var cancelledModifierThrough: UInt64 = 0
     private var pointerReturnID: UInt64?
     private var drawEpoch: UInt64 = 0
     private var multitouchEpoch: UInt64 = 0
@@ -134,6 +135,11 @@ final class GestureSessionGate: @unchecked Sendable {
         // pending pointer movement without changing a frozen action target.
         pointerReturnID = nil
         currentContext = context
+        // A press already queued for main cannot become executable again
+        // just because a pause, suppression or diagnostic session ended.
+        if !context.configuration.isEnabled || context.isSuppressed || context.isDiagnostic {
+            cancelledModifierThrough = nextAdmissionID
+        }
         trackpadEnabled = context.accepts(.multitouch)
         magicMouseEnabled = context.accepts(.magicMouse)
         lock.unlock()
@@ -219,6 +225,32 @@ final class GestureSessionGate: @unchecked Sendable {
         activeAdmission = nil
     }
 
+    /// A completed drawing still owns the physical hold. A dwell competes
+    /// with the tap's release and cancellation under the same lock. Keep the
+    /// pointer return valid for a dwell, unlike an interrupted input.
+    @discardableResult
+    func drainModifier(_ key: GestureModifierKey, dwellAdmissionID: UInt64? = nil) -> Bool {
+        lock.withLock {
+            guard let activeAdmission, activeAdmission.source == .modifier(key) else { return false }
+            if let dwellAdmissionID {
+                guard activeAdmission.id == dwellAdmissionID,
+                      dwellAdmissionID > cancelledModifierThrough else { return false }
+            } else {
+                pointerReturnID = nil
+            }
+            self.activeAdmission = nil
+            drainingSource = .modifier(key)
+            return true
+        }
+    }
+
+    func releaseModifier(_ key: GestureModifierKey) {
+        lock.withLock {
+            if activeAdmission?.source == .modifier(key) { activeAdmission = nil }
+            if drainingSource == .modifier(key) { drainingSource = nil }
+        }
+    }
+
     @discardableResult
     func interrupt(_ source: GestureInputSource) -> Bool {
         lock.lock()
@@ -264,6 +296,8 @@ final class GestureSessionGate: @unchecked Sendable {
     func isValid(_ admission: GestureInputAdmission) -> Bool {
         lock.lock()
         defer { lock.unlock() }
+        if case .modifier = admission.source, !admission.context.isDiagnostic,
+           admission.id <= cancelledModifierThrough { return false }
         return admission.epoch == epoch(for: admission.source)
     }
 
