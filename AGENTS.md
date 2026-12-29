@@ -113,7 +113,7 @@ SPARKLE_PUBLIC_KEY="..." ARCH=x86_64 ./scripts/package-app.sh
 # website：PR 触达 website/** 跑 .github/workflows/website.yml（仅 build）；
 # main 上 website/** 变更 / Release / 手动 → deploy-website.yml 部署 GitHub Pages。
 # package 手动：Actions → CI → Run workflow，勾选 package。
-# Release package：arm64 → macos-26；x86_64 → macos-26-intel（原生 Intel runner）
+# CI 和 Release 在 macos-26-intel 上运行 x86_64 测试，分别交叉编译 arm64 包和原生编译 x86_64 包
 
 # 提升版本、提交并创建 tag；加 -p 原子推送；--force 允许同版本重打 tag 并推送
 ./bump.sh -v 0.0.2

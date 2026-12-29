@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
       - name: Verify tag matches project version
@@ -53,15 +53,11 @@ jobs:
 
   package:
     needs: test
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-26-intel
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: arm64
-            runner: macos-26
-          - arch: x86_64
-            runner: macos-26-intel
+        arch: [arm64, x86_64]
     steps:
       - uses: actions/checkout@v7
       - name: Install XcodeGen
@@ -104,11 +100,6 @@ jobs:
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
-          host="$(uname -m)"
-          test "$host" = "${{ matrix.arch }}" || {
-            echo "Runner arch $host != package arch ${{ matrix.arch }}"
-            exit 1
-          }
           export NOTARY_KEY_PATH="$RUNNER_TEMP/notary-key.p8"
           printf '%s' "$NOTARY_KEY_P8_BASE64" | tr -d '\n\r' | base64 -D >"$NOTARY_KEY_PATH"
           version="${GITHUB_REF_NAME#v}"
@@ -182,7 +173,7 @@ jobs:
 
   release:
     needs: [package, release-notes]
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
         with:

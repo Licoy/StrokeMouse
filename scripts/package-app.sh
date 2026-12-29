@@ -198,7 +198,7 @@ xcodebuild \
   -clonedSourcePackagesDirPath "$SOURCE_PACKAGES" \
   -destination "generic/platform=macOS" \
   ARCHS="$ARCH" \
-  ONLY_ACTIVE_ARCH=YES \
+  ONLY_ACTIVE_ARCH=NO \
   CODE_SIGN_STYLE=Manual \
   CODE_SIGN_IDENTITY=- \
   DEVELOPMENT_TEAM= \

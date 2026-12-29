@@ -13,13 +13,13 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: "Also build arm64 + x86_64 release packages"
+        description: "Also sign and notarize arm64 + x86_64 packages"
         type: boolean
         default: false
 
 jobs:
   test:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
       - name: Install XcodeGen
@@ -45,15 +45,11 @@ jobs:
   package:
     # Manual only (or check the package box on workflow_dispatch). Tags use release.yml.
     if: github.event_name == 'workflow_dispatch' && inputs.package
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-26-intel
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: arm64
-            runner: macos-26
-          - arch: x86_64
-            runner: macos-26-intel
+        arch: [arm64, x86_64]
     steps:
       - uses: actions/checkout@v7
       - name: Install XcodeGen
@@ -63,37 +59,23 @@ jobs:
           CODE_SIGN_P12_BASE64: ${{ secrets.CODE_SIGN_P12_BASE64 }}
           CODE_SIGN_P12_PASSWORD: ${{ secrets.CODE_SIGN_P12_PASSWORD }}
         run: |
-          if [[ -n "${CODE_SIGN_P12_BASE64:-}" && -n "${CODE_SIGN_P12_PASSWORD:-}" ]]; then
-            KC="$RUNNER_TEMP/strokemouse-codesign.keychain-db"
-            KC_PASS="$(openssl rand -base64 24)"
-            ./scripts/import-codesign-p12.sh --from-env \
-              --keychain "$KC" \
-              --keychain-password "$KC_PASS" \
-              --create-keychain
-            echo "CODE_SIGN_IDENTITY=Developer ID Application" >>"$GITHUB_ENV"
-          else
-            echo "No CODE_SIGN_P12_* secrets; packaging with ad-hoc (CI smoke only)."
-            echo "CODE_SIGN_IDENTITY=-" >>"$GITHUB_ENV"
-          fi
+          KC="$RUNNER_TEMP/strokemouse-codesign.keychain-db"
+          KC_PASS="$(openssl rand -base64 24)"
+          ./scripts/import-codesign-p12.sh --from-env \
+            --keychain "$KC" \
+            --keychain-password "$KC_PASS" \
+            --create-keychain
       - name: Package ${{ matrix.arch }}
         env:
           EXPECTED_MACOS_SDK_MAJOR: "26"
-          # Disposable public-only key; CI artifacts are never published.
-          SPARKLE_PUBLIC_KEY: "Ih8Ezm5gKh1xeB6kG1mixJgjzV86LhfkjLXwc0LrSHo="
+          SPARKLE_PUBLIC_KEY: ${{ secrets.SPARKLE_PUBLIC_KEY }}
+          CODE_SIGN_IDENTITY: Developer ID Application
+          REQUIRE_NOTARIZATION: "1"
           NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
-          host="$(uname -m)"
-          test "$host" = "${{ matrix.arch }}" || {
-            echo "Runner arch $host != package arch ${{ matrix.arch }}"
-            exit 1
-          }
-          # Notarize when secrets exist so the release pipeline can be rehearsed.
-          if [[ "$CODE_SIGN_IDENTITY" != "-" && -n "$NOTARY_KEY_P8_BASE64" && -n "$NOTARY_KEY_ID" && -n "$NOTARY_ISSUER_ID" ]]; then
-            export NOTARY_KEY_PATH="$RUNNER_TEMP/notary-key.p8"
-            printf '%s' "$NOTARY_KEY_P8_BASE64" | tr -d '\n\r' | base64 -D >"$NOTARY_KEY_PATH"
-          else
-            unset NOTARY_KEY_ID NOTARY_ISSUER_ID
-          fi
+          test -n "$NOTARY_KEY_P8_BASE64" || { echo "Missing NOTARY_KEY_P8_BASE64 secret"; exit 1; }
+          export NOTARY_KEY_PATH="$RUNNER_TEMP/notary-key.p8"
+          printf '%s' "$NOTARY_KEY_P8_BASE64" | tr -d '\n\r' | base64 -D >"$NOTARY_KEY_PATH"
           ARCH=${{ matrix.arch }} ./scripts/package-app.sh

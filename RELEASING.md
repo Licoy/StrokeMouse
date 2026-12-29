@@ -13,7 +13,7 @@
    - `NOTARY_KEY_P8_BASE64` — base64 of `AuthKey_XXXXXX.p8`
    - `NOTARY_KEY_ID` — key ID
    - `NOTARY_ISSUER_ID` — issuer ID  
-   Tag releases set `REQUIRE_NOTARIZATION=1` and fail without them. Manual CI packages notarize only when they are present.
+   Both tag releases and manual CI packages require Developer ID signing and set `REQUIRE_NOTARIZATION=1`. Missing credentials fail the build.
 
 ### Create the Developer ID certificate (once)
 
@@ -63,7 +63,7 @@ Throwaway smoke only: `CODE_SIGN_IDENTITY=- ... ./scripts/package-app.sh` (Acces
 
 1. Bump version: `./bump.sh -v X.Y.Z` (optionally `-p` to push)
 2. Push tag `vX.Y.Z` → `.github/workflows/release.yml`
-3. Workflow: test → package arm64 + x86_64 with **Developer ID** + notarization → appcast → GitHub Release assets
+3. The tag starts the release automatically. Intel runners run the x86_64 tests and build separate arm64 and x86_64 packages with **Developer ID** signing, notarization and Sparkle appcasts. An Ubuntu runner publishes the verified assets to GitHub Releases.
 
 ## Why not ad-hoc for releases?
 
