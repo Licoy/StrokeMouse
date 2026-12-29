@@ -88,7 +88,7 @@ StrokeMouseTests/
 ## 常用命令
 
 ```bash
-# 安装 XcodeGen（仅一次）
+# 安装 XcodeGen（仅一次），CI 用 scripts/install-xcodegen-ci.sh 固定 2.45.4，升级时需检查工程差异
 brew install xcodegen
 
 # 生成 / 刷新 Xcode 工程（改 project.yml 或增删文件后执行）

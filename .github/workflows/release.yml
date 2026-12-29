@@ -32,7 +32,9 @@ jobs:
             exit 1
           }
       - name: Install XcodeGen
-        run: brew install xcodegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/install-xcodegen-ci.sh
       - name: Verify generated Xcode project
         run: |
           ./scripts/generate_project.sh
@@ -61,7 +63,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install XcodeGen
-        run: brew install xcodegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/install-xcodegen-ci.sh
       - name: Check Sparkle + code signing secrets
         env:
           SPARKLE_PUBLIC_KEY: ${{ secrets.SPARKLE_PUBLIC_KEY }}
